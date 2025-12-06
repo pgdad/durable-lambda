@@ -1,0 +1,116 @@
+# Order Processing Workflow
+# Demonstrates: steps, decisions, waits, callbacks, parallel execution, error handling
+
+workflow:
+  name: order-processing
+  version: "1.0"
+  description: |
+    Complete order processing workflow demonstrating all major
+    Durable Lambda SDK features including parallel execution,
+    callbacks, waits, and error handling.
+
+steps:
+  # Entry point
+  - id: start
+    type: step
+    label: Receive Order
+    next: validate
+
+  # Validation decision
+  - id: validate
+    type: decision
+    label: Valid Order?
+    field: valid
+    branches:
+      "true": parallel_checks
+      "false": reject
+
+  # Parallel validation steps
+  - id: parallel_checks
+    type: parallel
+    steps:
+      - check_inventory
+      - validate_payment
+      - verify_address
+    join: all
+    next: check_results
+    on_error: handle_error
+
+  - id: check_inventory
+    type: step
+    label: Check Inventory
+    retry: 2
+
+  - id: validate_payment
+    type: step
+    label: Validate Payment
+    retry: 3
+    backoff: exponential
+
+  - id: verify_address
+    type: step
+    label: Verify Address
+
+  # Check parallel results
+  - id: check_results
+    type: decision
+    label: All Passed?
+    field: all_passed
+    branches:
+      "true": approval
+      "false": cancel
+
+  # Manager approval callback
+  - id: approval
+    type: callback
+    name: manager_approval
+    timeout: 24h
+    heartbeat: 1h
+    on_success: fulfill
+    on_timeout: escalate
+    on_reject: cancel
+
+  # Fulfillment
+  - id: fulfill
+    type: step
+    label: Fulfill Order
+    next: wait_shipping
+
+  # Wait for processing
+  - id: wait_shipping
+    type: wait
+    duration: 5s
+    next: ship
+
+  # Ship order
+  - id: ship
+    type: step
+    label: Ship Order
+    next: complete
+
+  # Alternative paths
+  - id: reject
+    type: step
+    label: Reject Order
+    next: complete
+
+  - id: cancel
+    type: step
+    label: Cancel Order
+    next: complete
+
+  - id: escalate
+    type: step
+    label: Escalate to Manager
+    next: complete
+
+  - id: handle_error
+    type: step
+    label: Handle Validation Error
+    next: cancel
+
+  # Terminal node
+  - id: complete
+    type: step
+    label: Complete Order
+    terminal: true

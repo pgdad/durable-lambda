@@ -1,0 +1,121 @@
+{
+  "Comment": "Order Processing Workflow - Demonstrates ASL to Durable Lambda migration",
+  "StartAt": "ReceiveOrder",
+  "States": {
+    "ReceiveOrder": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-2:123456789012:function:receive-order",
+      "Next": "ValidateOrder"
+    },
+    "ValidateOrder": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.valid",
+          "BooleanEquals": true,
+          "Next": "ParallelValidation"
+        }
+      ],
+      "Default": "RejectOrder"
+    },
+    "ParallelValidation": {
+      "Type": "Parallel",
+      "Branches": [
+        {
+          "StartAt": "CheckInventory",
+          "States": {
+            "CheckInventory": {
+              "Type": "Task",
+              "Resource": "arn:aws:lambda:us-east-2:123456789012:function:check-inventory",
+              "Retry": [
+                {
+                  "ErrorEquals": ["States.ALL"],
+                  "MaxAttempts": 2
+                }
+              ],
+              "End": true
+            }
+          }
+        },
+        {
+          "StartAt": "ValidatePayment",
+          "States": {
+            "ValidatePayment": {
+              "Type": "Task",
+              "Resource": "arn:aws:lambda:us-east-2:123456789012:function:validate-payment",
+              "Retry": [
+                {
+                  "ErrorEquals": ["States.ALL"],
+                  "MaxAttempts": 3,
+                  "BackoffRate": 2.0
+                }
+              ],
+              "End": true
+            }
+          }
+        },
+        {
+          "StartAt": "VerifyAddress",
+          "States": {
+            "VerifyAddress": {
+              "Type": "Task",
+              "Resource": "arn:aws:lambda:us-east-2:123456789012:function:verify-address",
+              "End": true
+            }
+          }
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Next": "HandleValidationError"
+        }
+      ],
+      "Next": "CheckResults"
+    },
+    "CheckResults": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.all_passed",
+          "BooleanEquals": true,
+          "Next": "FulfillOrder"
+        }
+      ],
+      "Default": "CancelOrder"
+    },
+    "FulfillOrder": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-2:123456789012:function:fulfill-order",
+      "Next": "WaitForShipping"
+    },
+    "WaitForShipping": {
+      "Type": "Wait",
+      "Seconds": 5,
+      "Next": "ShipOrder"
+    },
+    "ShipOrder": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-2:123456789012:function:ship-order",
+      "Next": "CompleteOrder"
+    },
+    "RejectOrder": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-2:123456789012:function:reject-order",
+      "Next": "CompleteOrder"
+    },
+    "CancelOrder": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-2:123456789012:function:cancel-order",
+      "Next": "CompleteOrder"
+    },
+    "HandleValidationError": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-2:123456789012:function:handle-error",
+      "Next": "CancelOrder"
+    },
+    "CompleteOrder": {
+      "Type": "Succeed"
+    }
+  }
+}

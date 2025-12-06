@@ -1,0 +1,26 @@
+%% Batch Processing Workflow
+%% Demonstrates: loops, parallel execution, transactions
+
+flowchart TD
+    Start[Receive Batch] --> Validate[Validate Batch]
+    Validate --> Split{{foreach:items}}
+
+    Split --> Process[Process Item retry=2]
+    Process --> Aggregate[Aggregate Results]
+
+    Aggregate --> transaction
+
+    subgraph transaction [transaction]
+        UpdateDB[Update Database]
+        UpdateCache[Update Cache]
+        WriteLog[Write Audit Log]
+    end
+
+    transaction --> Complete[Batch Complete]
+    transaction -.->|rollback| Rollback[Rollback Changes]
+
+    Rollback --> Notify[Notify Failure]
+    Notify --> End[End]
+
+    Complete --> Success[Send Success Report]
+    Success --> End

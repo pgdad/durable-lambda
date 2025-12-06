@@ -1,0 +1,20 @@
+%% Payment Processing with Retry
+%% Demonstrates: retry configuration, backoff strategies, error handling
+
+flowchart TD
+    Start[Initialize Payment] --> Validate[Validate Card Details]
+    Validate -.->|ValueError| InvalidCard[Handle Invalid Card]
+    Validate --> Authorize[Authorize Payment retry=3 backoff=exp]
+
+    Authorize -.->|TimeoutError| RetryTimeout[Handle Timeout]
+    Authorize -.->|PaymentError| PaymentFailed[Handle Payment Failure]
+    Authorize --> Capture[Capture Payment retry=2]
+
+    Capture --> Confirm[Send Confirmation]
+    Confirm --> End[Complete]
+
+    InvalidCard --> End
+    RetryTimeout --> Refund[Initiate Refund]
+    PaymentFailed --> Refund
+    Refund --> Notify[Notify Customer]
+    Notify --> End

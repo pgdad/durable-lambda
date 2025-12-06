@@ -1,0 +1,31 @@
+%% Human Approval Workflow
+%% Demonstrates: callbacks with timeout, heartbeat, multiple outcomes
+
+flowchart TD
+    Start[Submit Request] --> Prepare[Prepare Review Package]
+    Prepare --> Review((callback:manager_review timeout=48h heartbeat=4h))
+
+    Review -->|approved| Level2{Needs VP Approval?}
+    Review -->|rejected| Rejected[Request Rejected]
+    Review -->|timeout| Escalate[Escalate to Director]
+
+    Level2 -->|yes| VPReview((callback:vp_approval timeout=24h))
+    Level2 -->|no| Approved[Request Approved]
+
+    VPReview -->|approved| Approved
+    VPReview -->|rejected| Rejected
+    VPReview -->|timeout| AutoReject[Auto-Reject]
+
+    Approved --> Execute[Execute Request]
+    Execute --> Notify[Notify Requester]
+    Notify --> End[Complete]
+
+    Rejected --> NotifyReject[Notify Rejection]
+    NotifyReject --> End
+
+    Escalate --> DirectorReview((callback:director_review timeout=12h))
+    DirectorReview -->|approved| Approved
+    DirectorReview -->|rejected| Rejected
+    DirectorReview -->|timeout| AutoReject
+
+    AutoReject --> NotifyReject

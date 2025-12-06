@@ -1,0 +1,33 @@
+%% Order Processing Workflow
+%% Demonstrates: steps, decisions, waits, callbacks, parallel execution, error handling
+
+flowchart TD
+    Start[Receive Order] --> Validate{Valid Order?}
+
+    Validate -->|yes| parallel_checks
+    Validate -->|no| Reject[Reject Order]
+
+    subgraph parallel_checks [parallel]
+        CheckInventory[Check Inventory retry=2]
+        ValidatePayment[Validate Payment retry=3 backoff=exp]
+        VerifyAddress[Verify Address]
+    end
+
+    parallel_checks --> CheckResults{All Passed?}
+    parallel_checks -.->|error| HandleError[Handle Validation Error]
+
+    CheckResults -->|yes| Approval((callback:manager_approval timeout=24h heartbeat=1h))
+    CheckResults -->|no| Cancel[Cancel Order]
+
+    Approval -->|approved| Fulfill[Fulfill Order]
+    Approval -->|rejected| Cancel
+    Approval -->|timeout| Escalate[Escalate to Manager]
+
+    Fulfill --> Wait([wait:5s])
+    Wait --> Ship[Ship Order]
+    Ship --> End[Complete Order]
+
+    Reject --> End
+    Cancel --> End
+    Escalate --> End
+    HandleError --> Cancel

@@ -1,0 +1,28 @@
+%% Scheduled Task with Delays
+%% Demonstrates: timed waits with various durations
+
+flowchart TD
+    Start[Task Triggered] --> Check[Check Conditions]
+    Check --> Ready{Ready to Process?}
+
+    Ready -->|yes| Process[Process Data]
+    Ready -->|no| Wait5m([wait:5m])
+
+    Wait5m --> Retry{Retry Count < 5?}
+    Retry -->|yes| Check
+    Retry -->|no| Timeout[Timeout Reached]
+
+    Process --> Validate[Validate Results]
+    Validate --> Success{Success?}
+
+    Success -->|yes| Cooldown([wait:1h])
+    Success -->|no| QuickRetry([wait:30s])
+
+    QuickRetry --> Process
+
+    Cooldown --> NextRun[Schedule Next Run]
+    NextRun --> LongWait([wait:1d])
+    LongWait --> End[Complete Cycle]
+
+    Timeout --> Alert[Send Alert]
+    Alert --> End

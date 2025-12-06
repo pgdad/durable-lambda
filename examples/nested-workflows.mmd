@@ -1,0 +1,18 @@
+%% Nested Workflow Example
+%% Demonstrates: invoking nested workflows/handlers
+
+flowchart TD
+    Start[Main Workflow Start] --> Initialize[Initialize Context]
+    Initialize --> CheckType{Order Type?}
+
+    CheckType -->|standard| Standard[[invoke:standard_order_handler]]
+    CheckType -->|express| Express[[invoke:express_order_handler]]
+    CheckType -->|bulk| Bulk[[invoke:bulk_order_handler]]
+
+    Standard --> Merge[Merge Results]
+    Express --> Merge
+    Bulk --> Merge
+
+    Merge --> PostProcess[[Post Processing Workflow]]
+    PostProcess --> Finalize[Finalize Order]
+    Finalize --> End[Complete]
