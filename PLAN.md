@@ -1,22 +1,44 @@
-# Mermaid Flowchart to AWS Durable Lambda Converter
+# Workflow to AWS Durable Lambda Converter
 
 ## Overview
 
-A Python tool that parses Mermaid flowchart diagrams and generates AWS Lambda Durable Function implementations. The tool translates visual workflow definitions into executable Python code using the `aws_durable_execution_sdk_python` SDK.
+A Python tool that converts workflow definitions into AWS Lambda Durable Function implementations. The tool supports multiple input formats and translates them into executable Python code using the `aws_durable_execution_sdk_python` SDK.
+
+### Supported Input Formats
+
+| Format | Extension | Use Case | Default |
+|--------|-----------|----------|---------|
+| **Mermaid** | `.mmd` | Visual diagrams, documentation | Yes |
+| **YAML DSL** | `.yaml`, `.yml` | CI/CD automation, programmatic generation | No |
+| **AWS Step Functions ASL** | `.asl.json` | Migration from existing AWS workflows | No |
 
 ## Architecture
 
 ```
-┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
-│  Mermaid Input  │────▶│  Parser/AST     │────▶│  Code Generator │
-│  (.mmd file)    │     │  (flowchart)    │     │  (Python)       │
-└─────────────────┘     └─────────────────┘     └─────────────────┘
-                                                        │
-                                                        ▼
-                                              ┌─────────────────┐
-                                              │  Lambda Output  │
-                                              │  (.py file)     │
-                                              └─────────────────┘
+┌─────────────────┐
+│  Mermaid Input  │──────┐
+│  (.mmd file)    │      │
+└─────────────────┘      │
+                         │     ┌─────────────────┐     ┌─────────────────┐
+┌─────────────────┐      ├────▶│  Unified AST    │────▶│  Code Generator │
+│  YAML DSL Input │──────┤     │  (Workflow IR)  │     │  (Python)       │
+│  (.yaml file)   │      │     └─────────────────┘     └─────────────────┘
+└─────────────────┘      │                                     │
+                         │                                     ▼
+┌─────────────────┐      │                           ┌─────────────────┐
+│  ASL Input      │──────┘                           │  Lambda Output  │
+│  (.asl.json)    │                                  │  (.py file)     │
+└─────────────────┘                                  └─────────────────┘
+```
+
+### Format Selection
+
+The tool auto-detects format by file extension, or can be explicitly specified:
+```bash
+durable-lambda convert workflow.mmd              # Auto-detect: Mermaid
+durable-lambda convert workflow.yaml             # Auto-detect: YAML DSL
+durable-lambda convert workflow.asl.json         # Auto-detect: ASL
+durable-lambda convert workflow.txt --format mermaid  # Explicit format
 ```
 
 ## Mermaid Syntax Specification
@@ -205,6 +227,423 @@ These node IDs have special meaning:
 | `Start`, `start`, `BEGIN` | Entry point (first step) |
 | `End`, `end`, `END` | Terminal node (return) |
 | `Error`, `error`, `ERROR` | Error handler |
+
+---
+
+## YAML DSL Specification
+
+The YAML DSL provides a machine-readable, version-control-friendly format for defining durable workflows. It maps directly to the same internal AST as Mermaid.
+
+### Basic Structure
+
+```yaml
+# workflow.yaml
+workflow:
+  name: order-processing
+  version: "1.0"
+  description: Process incoming orders
+
+steps:
+  - id: receive_order
+    type: step
+    label: Receive Order
+    next: validate
+
+  - id: validate
+    type: decision
+    label: Validate Order
+    field: valid
+    branches:
+      "true": process_payment
+      "false": reject
+
+  - id: process_payment
+    type: step
+    label: Process Payment
+    retry: 3
+    backoff: exponential
+    next: wait_shipping
+
+  - id: wait_shipping
+    type: wait
+    duration: 5s
+    next: ship
+
+  - id: ship
+    type: step
+    label: Ship Order
+    next: complete
+
+  - id: reject
+    type: step
+    label: Reject Order
+    next: complete
+
+  - id: complete
+    type: step
+    label: Complete
+    terminal: true
+```
+
+### Step Types
+
+#### `step` - Durable Step Function
+```yaml
+- id: process_order
+  type: step
+  label: Process Order           # Human-readable name
+  next: next_step_id             # Next step (optional if terminal)
+  terminal: false                # Is this an exit point?
+  retry: 3                       # Retry count (optional)
+  backoff: exponential           # Backoff strategy: exponential, linear, fixed
+  timeout: 30s                   # Step timeout (optional)
+  on_error: error_handler_id     # Error handler step (optional)
+```
+
+#### `decision` - Conditional Branch
+```yaml
+- id: check_status
+  type: decision
+  label: Check Status
+  field: status                  # Field to check in result
+  branches:
+    "approved": process          # field == "approved" → process
+    "rejected": reject           # field == "rejected" → reject
+    "pending": wait_approval     # field == "pending" → wait_approval
+  default: error_handler         # Default branch if no match
+```
+
+#### `wait` - Timed Wait
+```yaml
+- id: wait_processing
+  type: wait
+  duration: 30s                  # Duration: Xs, Xm, Xh, Xd
+  next: next_step
+```
+
+#### `callback` - External Callback
+```yaml
+- id: await_approval
+  type: callback
+  name: approval                 # Callback identifier
+  timeout: 10m                   # Max wait time
+  heartbeat: 60s                 # Heartbeat interval (optional)
+  on_success: process_approved
+  on_timeout: handle_timeout
+  on_reject: handle_rejection    # Optional rejection handler
+```
+
+#### `parallel` - Concurrent Execution
+```yaml
+- id: parallel_checks
+  type: parallel
+  steps:
+    - check_inventory
+    - validate_payment
+    - verify_address
+  join: all                      # all, any, n_of_m
+  next: process_results
+  on_error: handle_parallel_error
+```
+
+#### `loop` - Iteration
+```yaml
+- id: process_items
+  type: loop
+  over: items                    # Field containing items
+  as: item                       # Loop variable name
+  body:
+    - process_single_item
+    - validate_item
+  next: complete_batch
+```
+
+#### `invoke` - Nested Workflow
+```yaml
+- id: sub_workflow
+  type: invoke
+  handler: other_lambda_handler  # Handler function to invoke
+  next: continue_main
+```
+
+### Error Handling
+
+```yaml
+steps:
+  - id: risky_operation
+    type: step
+    label: Risky Operation
+    next: success_path
+    on_error: error_handler      # Catch all errors
+    on_error_types:              # Catch specific errors
+      ValueError: value_error_handler
+      TimeoutError: timeout_handler
+
+  - id: error_handler
+    type: step
+    label: Handle Error
+    next: cleanup
+```
+
+### Transactions with Rollback
+
+```yaml
+steps:
+  - id: transaction_block
+    type: transaction
+    steps:
+      - debit_account
+      - credit_account
+      - record_transfer
+    on_rollback: rollback_handler
+    next: confirm_transaction
+```
+
+### Complete YAML Example
+
+```yaml
+workflow:
+  name: order-fulfillment
+  version: "1.0"
+
+steps:
+  - id: start
+    type: step
+    label: Receive Order
+    next: validate
+
+  - id: validate
+    type: decision
+    label: Validate Order
+    field: valid
+    branches:
+      "true": parallel_checks
+      "false": reject
+
+  - id: parallel_checks
+    type: parallel
+    steps:
+      - check_inventory
+      - validate_payment
+    join: all
+    next: check_results
+    on_error: handle_check_error
+
+  - id: check_inventory
+    type: step
+    label: Check Inventory
+    retry: 2
+
+  - id: validate_payment
+    type: step
+    label: Validate Payment
+    retry: 3
+    backoff: exponential
+
+  - id: check_results
+    type: decision
+    field: all_passed
+    branches:
+      "true": await_approval
+      "false": cancel
+
+  - id: await_approval
+    type: callback
+    name: manager_approval
+    timeout: 24h
+    heartbeat: 1h
+    on_success: fulfill
+    on_timeout: escalate
+
+  - id: fulfill
+    type: step
+    label: Fulfill Order
+    next: wait_shipping
+
+  - id: wait_shipping
+    type: wait
+    duration: 30s
+    next: ship
+
+  - id: ship
+    type: step
+    label: Ship Order
+    next: complete
+
+  - id: reject
+    type: step
+    label: Reject Order
+    next: complete
+
+  - id: cancel
+    type: step
+    label: Cancel Order
+    next: complete
+
+  - id: escalate
+    type: step
+    label: Escalate to Manager
+    next: complete
+
+  - id: handle_check_error
+    type: step
+    label: Handle Check Error
+    next: cancel
+
+  - id: complete
+    type: step
+    label: Complete Order
+    terminal: true
+```
+
+### YAML Schema Reference
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `workflow.name` | string | Yes | Workflow identifier |
+| `workflow.version` | string | No | Semantic version |
+| `workflow.description` | string | No | Human-readable description |
+| `steps` | array | Yes | List of step definitions |
+| `steps[].id` | string | Yes | Unique step identifier |
+| `steps[].type` | enum | Yes | step, decision, wait, callback, parallel, loop, invoke, transaction |
+| `steps[].label` | string | No | Human-readable label |
+| `steps[].next` | string | No | Next step ID |
+| `steps[].terminal` | bool | No | Is exit point (default: false) |
+| `steps[].retry` | int | No | Retry count |
+| `steps[].backoff` | enum | No | exponential, linear, fixed |
+| `steps[].timeout` | duration | No | Step timeout |
+| `steps[].on_error` | string | No | Error handler step ID |
+
+---
+
+## AWS Step Functions ASL Specification
+
+The tool can import existing AWS Step Functions definitions in Amazon States Language (ASL) format for migration to Durable Lambda.
+
+### Supported ASL States
+
+| ASL State Type | Durable Lambda Mapping |
+|----------------|------------------------|
+| `Task` | `@durable_step` function |
+| `Choice` | `if/elif/else` branching |
+| `Wait` | `context.wait()` |
+| `Parallel` | Parallel step execution |
+| `Map` | Loop over items |
+| `Pass` | Pass-through (may be optimized out) |
+| `Succeed` | Return success |
+| `Fail` | Raise exception |
+
+### ASL Example Input
+
+```json
+{
+  "Comment": "Order Processing Workflow",
+  "StartAt": "ReceiveOrder",
+  "States": {
+    "ReceiveOrder": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-1:123456789:function:receive",
+      "Next": "ValidateOrder"
+    },
+    "ValidateOrder": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.valid",
+          "BooleanEquals": true,
+          "Next": "ProcessPayment"
+        }
+      ],
+      "Default": "RejectOrder"
+    },
+    "ProcessPayment": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-1:123456789:function:payment",
+      "Retry": [
+        {
+          "ErrorEquals": ["States.TaskFailed"],
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Next": "WaitForShipping"
+    },
+    "WaitForShipping": {
+      "Type": "Wait",
+      "Seconds": 5,
+      "Next": "ShipOrder"
+    },
+    "ShipOrder": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-1:123456789:function:ship",
+      "Next": "Complete"
+    },
+    "RejectOrder": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-1:123456789:function:reject",
+      "Next": "Complete"
+    },
+    "Complete": {
+      "Type": "Succeed"
+    }
+  }
+}
+```
+
+### ASL Conversion Notes
+
+**Supported Features:**
+- Basic state transitions (`Next`)
+- Choice states with comparison operators
+- Wait states (seconds, timestamp)
+- Retry policies with backoff
+- Catch blocks for error handling
+- Parallel state execution
+- Map state for iteration
+- Pass states (input/output processing)
+
+**Limitations:**
+- `Resource` ARNs are converted to function stubs (implementation required)
+- `ResultPath`, `OutputPath`, `InputPath` are simplified
+- Intrinsic functions require manual conversion
+- Service integrations (SNS, SQS, etc.) become step stubs
+
+### ASL Choice Operator Mapping
+
+| ASL Operator | Generated Python |
+|--------------|------------------|
+| `BooleanEquals` | `== True/False` |
+| `NumericEquals` | `== value` |
+| `NumericGreaterThan` | `> value` |
+| `NumericLessThan` | `< value` |
+| `StringEquals` | `== "value"` |
+| `StringMatches` | `re.match(pattern, value)` |
+| `IsPresent` | `"field" in data` |
+| `IsNull` | `data.get("field") is None` |
+| `And` | `and` |
+| `Or` | `or` |
+| `Not` | `not` |
+
+---
+
+## Format Comparison
+
+| Feature | Mermaid | YAML DSL | ASL |
+|---------|---------|----------|-----|
+| **Visual editing** | Excellent | Poor | Poor |
+| **Version control** | Good | Excellent | Good |
+| **CI/CD friendly** | Good | Excellent | Good |
+| **Programmatic generation** | Fair | Excellent | Good |
+| **Human readability** | Excellent | Good | Fair |
+| **AWS ecosystem** | None | None | Native |
+| **Migration from Step Functions** | Manual | Manual | Direct |
+| **Tooling support** | Mermaid.js, VS Code | Any YAML editor | AWS Console |
+
+### When to Use Each Format
+
+- **Mermaid** (default): Documentation, visual design, team communication
+- **YAML DSL**: CI/CD pipelines, infrastructure-as-code, programmatic generation
+- **ASL**: Migrating existing Step Functions, AWS-native teams
 
 ---
 
@@ -564,31 +1003,74 @@ def lambda_handler(event: dict, context: DurableContext) -> dict:
 ### Phase 1: Project Setup
 1. Initialize Python project with pyproject.toml
 2. Set up dependencies:
-   - `lark` or `pyparsing` for grammar parsing (or custom regex-based parser)
+   - `lark` for Mermaid grammar parsing
+   - `pyyaml` for YAML DSL parsing
    - `jinja2` for code generation templates
+   - `click` for CLI framework
+   - `networkx` for graph analysis
    - `pytest` for testing
 3. Create directory structure:
    ```
-   mermaid-flow-durable-lambda/
+   durable-lambda-converter/
    ├── src/
-   │   └── mermaid_durable/
+   │   └── durable_lambda/
    │       ├── __init__.py
-   │       ├── parser/
+   │       ├── parsers/
    │       │   ├── __init__.py
-   │       │   ├── lexer.py
-   │       │   ├── grammar.py
-   │       │   └── ast.py
+   │       │   ├── base.py              # Abstract base parser
+   │       │   ├── mermaid/
+   │       │   │   ├── __init__.py
+   │       │   │   ├── lexer.py
+   │       │   │   ├── grammar.py
+   │       │   │   └── parser.py
+   │       │   ├── yaml_dsl/
+   │       │   │   ├── __init__.py
+   │       │   │   ├── schema.py        # YAML schema validation
+   │       │   │   └── parser.py
+   │       │   ├── asl/
+   │       │   │   ├── __init__.py
+   │       │   │   ├── schema.py        # ASL schema validation
+   │       │   │   └── parser.py
+   │       │   └── label_parser.py      # Shared label parsing utilities
+   │       ├── ast/
+   │       │   ├── __init__.py
+   │       │   ├── nodes.py             # Unified AST node definitions
+   │       │   └── workflow.py          # Workflow IR (intermediate representation)
+   │       ├── analyzer/
+   │       │   ├── __init__.py
+   │       │   ├── graph.py             # Graph building and analysis
+   │       │   └── validator.py         # Workflow validation
    │       ├── generator/
    │       │   ├── __init__.py
-   │       │   ├── codegen.py
+   │       │   ├── codegen.py           # Python code generator
    │       │   └── templates/
-   │       │       └── lambda_template.py.jinja2
+   │       │       ├── module.py.jinja2
+   │       │       ├── step_function.py.jinja2
+   │       │       ├── handler.py.jinja2
+   │       │       └── test_module.py.jinja2
    │       └── cli.py
    ├── tests/
-   │   ├── test_parser.py
+   │   ├── parsers/
+   │   │   ├── test_mermaid_parser.py
+   │   │   ├── test_yaml_parser.py
+   │   │   └── test_asl_parser.py
+   │   ├── test_analyzer.py
    │   ├── test_generator.py
    │   └── fixtures/
-   │       └── sample_flowcharts/
+   │       ├── mermaid/
+   │       │   ├── simple_linear.mmd
+   │       │   ├── decision_branch.mmd
+   │       │   └── ...
+   │       ├── yaml/
+   │       │   ├── simple_linear.yaml
+   │       │   ├── decision_branch.yaml
+   │       │   └── ...
+   │       ├── asl/
+   │       │   ├── simple_linear.asl.json
+   │       │   └── ...
+   │       └── expected/
+   │           ├── simple_linear.py
+   │           └── ...
    ├── pyproject.toml
    └── README.md
    ```
@@ -839,22 +1321,196 @@ def lambda_handler(event: dict, context: DurableContext) -> dict:
    {{ handler_body | indent(4) }}
    ```
 
-### Phase 5: CLI Tool
-1. **Command-line interface**
-   ```bash
-   mermaid-durable convert input.mmd -o output.py
-   mermaid-durable validate input.mmd
-   mermaid-durable visualize input.mmd  # optional: render diagram
+### Phase 5: YAML DSL Parser Implementation
+
+1. **Schema Definition (schema.py)**
+   ```python
+   from dataclasses import dataclass
+   from typing import Literal
+   import yaml
+
+   STEP_TYPES = Literal["step", "decision", "wait", "callback", "parallel", "loop", "invoke", "transaction"]
+
+   @dataclass
+   class YAMLSchema:
+       """JSON Schema-like validation for YAML DSL"""
+       workflow_schema = {
+           "type": "object",
+           "required": ["workflow", "steps"],
+           "properties": {
+               "workflow": {
+                   "type": "object",
+                   "required": ["name"],
+                   "properties": {
+                       "name": {"type": "string"},
+                       "version": {"type": "string"},
+                       "description": {"type": "string"}
+                   }
+               },
+               "steps": {
+                   "type": "array",
+                   "items": {"$ref": "#/definitions/step"}
+               }
+           }
+       }
    ```
 
-2. **Options**
-   - `--output, -o`: Output file path
-   - `--handler-name`: Custom handler function name
-   - `--module-name`: Generated module name
-   - `--include-tests`: Generate pytest test stubs
+2. **YAML Parser (parser.py)**
+   ```python
+   class YAMLDSLParser(BaseParser):
+       def parse(self, content: str) -> Workflow:
+           data = yaml.safe_load(content)
+           self._validate_schema(data)
+           return self._build_workflow(data)
 
-### Phase 6: Testing
-1. **Unit tests for parser**
+       def _build_workflow(self, data: dict) -> Workflow:
+           workflow = Workflow(
+               name=data["workflow"]["name"],
+               version=data["workflow"].get("version"),
+           )
+           for step_data in data["steps"]:
+               node = self._parse_step(step_data)
+               workflow.add_node(node)
+           return workflow
+
+       def _parse_step(self, step_data: dict) -> WorkflowNode:
+           step_type = step_data["type"]
+           if step_type == "step":
+               return self._parse_step_node(step_data)
+           elif step_type == "decision":
+               return self._parse_decision_node(step_data)
+           elif step_type == "wait":
+               return self._parse_wait_node(step_data)
+           elif step_type == "callback":
+               return self._parse_callback_node(step_data)
+           # ... etc
+   ```
+
+### Phase 6: ASL Parser Implementation
+
+1. **ASL Schema (schema.py)**
+   - Validate against AWS Step Functions JSON schema
+   - Support subset of ASL features relevant to Durable Lambda
+
+2. **ASL Parser (parser.py)**
+   ```python
+   class ASLParser(BaseParser):
+       def parse(self, content: str) -> Workflow:
+           data = json.loads(content)
+           self._validate_asl(data)
+           return self._build_workflow(data)
+
+       def _build_workflow(self, data: dict) -> Workflow:
+           workflow = Workflow(
+               name=data.get("Comment", "imported_workflow"),
+               start_at=data["StartAt"],
+           )
+           for state_name, state_def in data["States"].items():
+               node = self._convert_state(state_name, state_def)
+               workflow.add_node(node)
+           return workflow
+
+       def _convert_state(self, name: str, state: dict) -> WorkflowNode:
+           state_type = state["Type"]
+           if state_type == "Task":
+               return self._convert_task(name, state)
+           elif state_type == "Choice":
+               return self._convert_choice(name, state)
+           elif state_type == "Wait":
+               return self._convert_wait(name, state)
+           elif state_type == "Parallel":
+               return self._convert_parallel(name, state)
+           elif state_type == "Map":
+               return self._convert_map(name, state)
+           elif state_type == "Pass":
+               return self._convert_pass(name, state)
+           elif state_type in ("Succeed", "Fail"):
+               return self._convert_terminal(name, state)
+
+       def _convert_choice(self, name: str, state: dict) -> DecisionNode:
+           """Convert ASL Choice state to DecisionNode"""
+           branches = {}
+           for choice in state.get("Choices", []):
+               condition = self._parse_choice_condition(choice)
+               branches[condition] = choice["Next"]
+           return DecisionNode(
+               id=name,
+               branches=branches,
+               default=state.get("Default")
+           )
+
+       def _parse_choice_condition(self, choice: dict) -> str:
+           """Convert ASL choice operators to Python conditions"""
+           variable = choice.get("Variable", "").replace("$.", "")
+           if "BooleanEquals" in choice:
+               return f'{variable}=={choice["BooleanEquals"]}'
+           elif "NumericEquals" in choice:
+               return f'{variable}=={choice["NumericEquals"]}'
+           elif "StringEquals" in choice:
+               return f'{variable}=="{choice["StringEquals"]}"'
+           # ... handle other operators
+   ```
+
+### Phase 7: CLI Tool
+1. **Command-line interface**
+   ```bash
+   # Convert workflows (auto-detect format by extension)
+   durable-lambda convert workflow.mmd -o output.py
+   durable-lambda convert workflow.yaml -o output.py
+   durable-lambda convert workflow.asl.json -o output.py
+
+   # Explicit format specification
+   durable-lambda convert workflow.txt --format mermaid -o output.py
+   durable-lambda convert workflow.json --format asl -o output.py
+
+   # Validate without generating
+   durable-lambda validate workflow.mmd
+   durable-lambda validate workflow.yaml --strict
+
+   # Convert between formats (optional)
+   durable-lambda export workflow.mmd --to yaml -o workflow.yaml
+   durable-lambda export workflow.yaml --to mermaid -o workflow.mmd
+
+   # Visualize (render diagram)
+   durable-lambda visualize workflow.yaml -o diagram.svg
+   ```
+
+2. **CLI Options**
+   ```
+   Usage: durable-lambda convert [OPTIONS] INPUT_FILE
+
+   Convert workflow definition to AWS Durable Lambda Python code.
+
+   Options:
+     -o, --output PATH          Output file path [default: stdout]
+     -f, --format FORMAT        Input format: mermaid, yaml, asl [default: auto]
+     --handler-name TEXT        Custom handler function name [default: lambda_handler]
+     --module-name TEXT         Generated module name
+     --include-tests            Generate pytest test stubs
+     --include-sam              Generate AWS SAM template
+     --dry-run                  Show what would be generated without writing
+     -v, --verbose              Verbose output
+     --help                     Show this message and exit
+   ```
+
+3. **Format Detection**
+   ```python
+   def detect_format(filepath: Path) -> str:
+       """Auto-detect input format from file extension"""
+       suffix = filepath.suffix.lower()
+       if suffix == ".mmd":
+           return "mermaid"
+       elif suffix in (".yaml", ".yml"):
+           return "yaml"
+       elif suffix == ".json" or filepath.name.endswith(".asl.json"):
+           return "asl"
+       else:
+           raise ValueError(f"Cannot detect format for {filepath}")
+   ```
+
+### Phase 8: Testing
+
+1. **Unit tests for Mermaid parser**
    - Test node shape parsing (all 6 shapes)
    - Test edge type parsing (solid, dotted, thick)
    - Test edge label parsing
@@ -872,15 +1528,77 @@ def lambda_handler(event: dict, context: DurableContext) -> dict:
        assert result.name == "approval"
        assert result.timeout == Duration.from_minutes(5)
        assert result.heartbeat == Duration.from_seconds(60)
-
-   def test_parse_step_options():
-       result = parse_step_label("Process Order retry=3 backoff=exp")
-       assert result.name == "Process Order"
-       assert result.retry == 3
-       assert result.backoff == "exp"
    ```
 
-2. **Unit tests for generator**
+2. **Unit tests for YAML DSL parser**
+   ```python
+   def test_parse_yaml_step():
+       yaml_content = """
+       workflow:
+         name: test
+       steps:
+         - id: step1
+           type: step
+           label: Test Step
+           retry: 3
+       """
+       workflow = YAMLDSLParser().parse(yaml_content)
+       assert workflow.nodes[0].id == "step1"
+       assert workflow.nodes[0].retry == 3
+
+   def test_parse_yaml_decision():
+       yaml_content = """
+       workflow:
+         name: test
+       steps:
+         - id: check
+           type: decision
+           field: status
+           branches:
+             "approved": next_step
+             "rejected": error_step
+       """
+       workflow = YAMLDSLParser().parse(yaml_content)
+       assert len(workflow.nodes[0].branches) == 2
+   ```
+
+3. **Unit tests for ASL parser**
+   ```python
+   def test_parse_asl_task():
+       asl_content = json.dumps({
+           "StartAt": "Task1",
+           "States": {
+               "Task1": {
+                   "Type": "Task",
+                   "Resource": "arn:aws:lambda:...",
+                   "End": True
+               }
+           }
+       })
+       workflow = ASLParser().parse(asl_content)
+       assert workflow.start_at == "Task1"
+       assert workflow.nodes[0].type == NodeType.STEP
+
+   def test_parse_asl_choice():
+       asl_content = json.dumps({
+           "StartAt": "Choice1",
+           "States": {
+               "Choice1": {
+                   "Type": "Choice",
+                   "Choices": [
+                       {"Variable": "$.valid", "BooleanEquals": True, "Next": "Success"}
+                   ],
+                   "Default": "Fail"
+               },
+               "Success": {"Type": "Succeed"},
+               "Fail": {"Type": "Fail"}
+           }
+       })
+       workflow = ASLParser().parse(asl_content)
+       assert workflow.nodes[0].type == NodeType.DECISION
+   ```
+
+4. **Unit tests for generator**
    - Test step function generation with options
    - Test conditional generation from decision nodes
    - Test wait code generation
@@ -889,45 +1607,55 @@ def lambda_handler(event: dict, context: DurableContext) -> dict:
    - Test try/except block generation
    - Test edge label to condition mapping
 
+5. **Cross-format equivalence tests**
    ```python
-   def test_generate_wait_code():
-       node = FlowchartNode(id="W", label="wait:30s", shape=STADIUM)
-       code = generate_wait_code(node)
-       assert code == "context.wait(Duration.from_seconds(30))"
+   def test_mermaid_yaml_equivalence():
+       """Same workflow in both formats should produce identical output"""
+       mermaid_workflow = MermaidParser().parse(MERMAID_FIXTURE)
+       yaml_workflow = YAMLDSLParser().parse(YAML_FIXTURE)
 
-   def test_generate_callback_code():
-       node = FlowchartNode(
-           id="C",
-           label="callback:approval timeout=5m",
-           shape=CIRCLE
-       )
-       code = generate_callback_code(node)
-       assert "context.create_callback" in code
-       assert "Duration.from_minutes(5)" in code
+       mermaid_output = CodeGenerator().generate(mermaid_workflow)
+       yaml_output = CodeGenerator().generate(yaml_workflow)
+
+       # Normalize and compare
+       assert normalize_code(mermaid_output) == normalize_code(yaml_output)
    ```
 
-3. **Integration tests**
-   - End-to-end conversion tests
+6. **Integration tests**
+   - End-to-end conversion tests for all formats
    - Validate generated code is syntactically correct (ast.parse)
    - Validate generated code imports successfully
    - Validate generated code structure matches expected patterns
 
-4. **Sample flowcharts (fixtures/)**
+7. **Test fixtures structure**
    ```
    fixtures/
-   ├── simple_linear.mmd          # A --> B --> C
-   ├── single_decision.mmd        # A --> {B} -->|yes| C -->|no| D
-   ├── multiple_decisions.mmd     # Nested if/else
-   ├── wait_pattern.mmd           # With ([wait:Xs]) nodes
-   ├── callback_pattern.mmd       # With ((callback:name)) nodes
-   ├── parallel_block.mmd         # subgraph [parallel]
-   ├── try_catch_block.mmd        # With -.-> error edges
-   ├── loop_pattern.mmd           # With {{foreach:items}} nodes
-   ├── complex_workflow.mmd       # Combines multiple patterns
-   └── expected/                  # Expected Python output
+   ├── mermaid/
+   │   ├── simple_linear.mmd
+   │   ├── single_decision.mmd
+   │   ├── wait_pattern.mmd
+   │   ├── callback_pattern.mmd
+   │   ├── parallel_block.mmd
+   │   └── complex_workflow.mmd
+   ├── yaml/
+   │   ├── simple_linear.yaml
+   │   ├── single_decision.yaml
+   │   ├── wait_pattern.yaml
+   │   ├── callback_pattern.yaml
+   │   ├── parallel_block.yaml
+   │   └── complex_workflow.yaml
+   ├── asl/
+   │   ├── simple_linear.asl.json
+   │   ├── single_decision.asl.json
+   │   ├── wait_pattern.asl.json
+   │   └── parallel_block.asl.json
+   └── expected/
        ├── simple_linear.py
        ├── single_decision.py
-       └── ...
+       ├── wait_pattern.py
+       ├── callback_pattern.py
+       ├── parallel_block.py
+       └── complex_workflow.py
    ```
 
 ---
@@ -961,11 +1689,18 @@ AWS Durable Lambda requires deterministic code for replay. The generator must:
 
 ```toml
 [project]
+name = "durable-lambda-converter"
+version = "0.1.0"
+description = "Convert workflow definitions to AWS Durable Lambda Python code"
+requires-python = ">=3.10"
 dependencies = [
-    "lark>=1.1.0",      # Grammar parsing
-    "jinja2>=3.1.0",    # Code generation templates
-    "click>=8.0.0",     # CLI framework
-    "networkx>=3.0",    # Graph analysis
+    "lark>=1.1.0",           # Mermaid grammar parsing
+    "pyyaml>=6.0.0",         # YAML DSL parsing
+    "jsonschema>=4.0.0",     # Schema validation for YAML/ASL
+    "jinja2>=3.1.0",         # Code generation templates
+    "click>=8.0.0",          # CLI framework
+    "networkx>=3.0",         # Graph analysis
+    "rich>=13.0.0",          # CLI output formatting
 ]
 
 [project.optional-dependencies]
@@ -974,7 +1709,11 @@ dev = [
     "pytest-cov>=4.0.0",
     "black>=23.0.0",
     "ruff>=0.1.0",
+    "mypy>=1.0.0",
 ]
+
+[project.scripts]
+durable-lambda = "durable_lambda.cli:main"
 ```
 
 ---
