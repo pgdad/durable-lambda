@@ -1,0 +1,49 @@
+%% Try-Catch Subgraph Example
+%% Demonstrates: try blocks, catch handlers, nested try-catch
+
+flowchart TD
+    Start[Initialize] --> PrepareData[Prepare Data]
+
+    PrepareData --> outer_try
+
+    %% Outer try block
+    subgraph outer_try [try]
+        direction TB
+        A[Step A: Validate]
+        B[Step B: Transform]
+
+        subgraph inner_try [try]
+            C[Step C: External Call retry=2]
+            D[Step D: Process Response]
+        end
+
+        E[Step E: Save Results]
+    end
+
+    A --> B
+    B --> inner_try
+    inner_try --> E
+
+    %% Inner try error handling
+    inner_try -.->|ConnectionError| HandleConnection[Handle Connection]
+    inner_try -.->|TimeoutError| HandleTimeout[Handle Timeout]
+    HandleConnection --> RetryInner[Prepare Retry]
+    HandleTimeout --> RetryInner
+    RetryInner --> WaitBeforeRetry([wait:10s])
+    WaitBeforeRetry --> inner_try
+
+    %% Outer try error handling
+    outer_try -.->|ValidationError| HandleValidation[Handle Validation]
+    outer_try -.->|error| HandleGeneral[Handle General Error]
+
+    HandleValidation --> RejectInput[Reject Input]
+    RejectInput --> End[Done]
+
+    HandleGeneral --> Cleanup[Cleanup Resources]
+    Cleanup --> NotifyError[Notify Error]
+    NotifyError --> End
+
+    %% Success path
+    outer_try --> Finalize[Finalize Transaction]
+    Finalize --> SendNotification[Send Success Notification]
+    SendNotification --> End

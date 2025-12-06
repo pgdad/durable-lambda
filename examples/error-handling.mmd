@@ -1,0 +1,62 @@
+%% Comprehensive Error Handling Example
+%% Demonstrates: typed errors, general errors, error recovery, compensation
+
+flowchart TD
+    Start[Begin Transaction] --> ValidateInput[Validate Input]
+
+    %% Input validation with typed errors
+    ValidateInput -.->|ValueError| HandleValidation[Handle Validation Error]
+    ValidateInput -.->|TypeError| HandleType[Handle Type Error]
+    ValidateInput --> ReserveInventory[Reserve Inventory retry=2]
+
+    %% Inventory errors
+    ReserveInventory -.->|InventoryError| HandleInventory[Handle Inventory Error]
+    ReserveInventory -.->|error| HandleGeneral[Handle General Error]
+    ReserveInventory --> ChargePayment[Charge Payment retry=3 backoff=exp]
+
+    %% Payment errors with specific handlers
+    ChargePayment -.->|PaymentDeclined| HandleDeclined[Handle Declined]
+    ChargePayment -.->|InsufficientFunds| HandleInsufficient[Handle Insufficient Funds]
+    ChargePayment -.->|TimeoutError| HandlePaymentTimeout[Handle Payment Timeout]
+    ChargePayment -.->|error| HandlePaymentError[Handle Payment Error]
+    ChargePayment --> SendConfirmation[Send Confirmation]
+
+    %% Confirmation errors
+    SendConfirmation -.->|error| HandleNotificationError[Handle Notification Error]
+    SendConfirmation --> Complete[Transaction Complete]
+    Complete --> End[Done]
+
+    %% Error recovery flows
+    HandleValidation --> ReturnValidationError[Return Validation Error]
+    ReturnValidationError --> End
+
+    HandleType --> ReturnTypeError[Return Type Error]
+    ReturnTypeError --> End
+
+    HandleInventory --> CheckAlternate{Alternative Available?}
+    CheckAlternate -->|yes| UseAlternate[Use Alternative Product]
+    UseAlternate --> ChargePayment
+    CheckAlternate -->|no| ReleaseHolds[Release Holds]
+    ReleaseHolds --> NotifyUnavailable[Notify Unavailable]
+    NotifyUnavailable --> End
+
+    HandleGeneral --> LogError[Log Error Details]
+    LogError --> ReleaseHolds
+
+    HandleDeclined --> SuggestAlternatePayment[Suggest Alternate Payment]
+    SuggestAlternatePayment --> End
+
+    HandleInsufficient --> OfferPartialPayment[Offer Partial Payment]
+    OfferPartialPayment --> End
+
+    HandlePaymentTimeout --> RetryPayment[Queue Payment Retry]
+    RetryPayment --> WaitRetry([wait:5m])
+    WaitRetry --> ChargePayment
+
+    HandlePaymentError --> CompensateInventory[Release Reserved Inventory]
+    CompensateInventory --> NotifyFailure[Notify Payment Failure]
+    NotifyFailure --> End
+
+    HandleNotificationError --> LogNotificationError[Log Notification Error]
+    LogNotificationError --> QueueRetryNotification[Queue Notification Retry]
+    QueueRetryNotification --> End

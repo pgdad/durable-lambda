@@ -1,0 +1,111 @@
+# Retry Loop Example
+# Demonstrates: retry loop construct with max attempts and backoff
+
+workflow:
+  name: retry-loop-integration
+  version: "1.0"
+  description: |
+    External API integration with retry logic.
+    Retries up to 5 times with increasing backoff.
+
+steps:
+  - id: start
+    type: step
+    label: Start External Integration
+    next: prepare
+
+  - id: prepare
+    type: step
+    label: Prepare Request
+    next: call_api
+
+  # Main API call with retry and error handling
+  - id: call_api
+    type: step
+    label: Call External API
+    timeout: 30s
+    retry: 5
+    backoff: exponential
+    next: validate_response
+    on_error_types:
+      TimeoutError: handle_timeout
+      ConnectionError: handle_connection
+    on_error: handle_unknown_error
+
+  - id: validate_response
+    type: decision
+    label: Valid Response?
+    field: is_valid
+    branches:
+      "true": process_response
+      "false": log_invalid
+
+  - id: process_response
+    type: step
+    label: Process Response
+    next: success
+
+  - id: success
+    type: step
+    label: Integration Complete
+    terminal: true
+
+  # Invalid response handling
+  - id: log_invalid
+    type: step
+    label: Log Invalid Response
+    next: increment_retry
+
+  - id: increment_retry
+    type: step
+    label: Increment Retry Counter
+    next: check_retry
+
+  - id: check_retry
+    type: decision
+    label: Retries Exhausted?
+    field: retries_exhausted
+    branches:
+      "true": exhausted
+      "false": backoff_wait
+
+  - id: backoff_wait
+    type: wait
+    duration: 5s
+    next: call_api
+
+  - id: exhausted
+    type: step
+    label: Max Retries Reached
+    next: fallback
+
+  - id: fallback
+    type: step
+    label: Use Fallback Data
+    next: notify_admin
+
+  - id: notify_admin
+    type: step
+    label: Notify Admin
+    terminal: true
+
+  # Error handlers
+  - id: handle_timeout
+    type: step
+    label: Handle Timeout
+    next: increment_retry
+
+  - id: handle_connection
+    type: step
+    label: Handle Connection Error
+    next: longer_wait
+
+  - id: longer_wait
+    type: wait
+    duration: 30s
+    next: call_api
+
+  - id: handle_unknown_error
+    type: step
+    label: Handle Unknown Error
+    next: exhausted

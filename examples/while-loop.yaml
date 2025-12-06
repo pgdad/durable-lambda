@@ -1,0 +1,80 @@
+# While Loop Example
+# Demonstrates: while loop construct, condition-based iteration
+
+workflow:
+  name: while-loop-polling
+  version: "1.0"
+  description: |
+    Demonstrates while loop for polling/pagination scenarios.
+    Continues fetching data until no more is available.
+
+steps:
+  - id: start
+    type: step
+    label: Initialize Polling
+    next: set_counter
+
+  - id: set_counter
+    type: step
+    label: Set Max Attempts
+    next: check_more
+
+  # While loop - continues while has_more_data is true
+  - id: check_more
+    type: decision
+    label: More Data Available?
+    field: has_more_data
+    branches:
+      "true": fetch_batch
+      "false": complete
+
+  - id: fetch_batch
+    type: step
+    label: Fetch Next Batch
+    retry: 2
+    next: process_batch
+    on_error: handle_fetch_error
+
+  - id: process_batch
+    type: step
+    label: Process Batch
+    next: update_state
+
+  - id: update_state
+    type: step
+    label: Update Cursor
+    next: check_more
+
+  - id: complete
+    type: step
+    label: All Data Processed
+    next: aggregate
+
+  - id: aggregate
+    type: step
+    label: Aggregate Results
+    terminal: true
+
+  # Error handling
+  - id: handle_fetch_error
+    type: step
+    label: Handle Fetch Error
+    next: check_retry
+
+  - id: check_retry
+    type: decision
+    label: Retry Available?
+    field: can_retry
+    branches:
+      "true": wait_retry
+      "false": fail
+
+  - id: wait_retry
+    type: wait
+    duration: 30s
+    next: check_more
+
+  - id: fail
+    type: step
+    label: Mark as Failed
+    terminal: true

@@ -1,0 +1,25 @@
+%% While Loop Example
+%% Demonstrates: while loop construct, condition-based iteration
+
+flowchart TD
+    Start[Initialize Polling] --> SetCounter[Set Max Attempts]
+    SetCounter --> Poll{{while:has_more_data}}
+
+    Poll --> Fetch[Fetch Next Batch retry=2]
+    Fetch --> Process[Process Batch]
+    Process --> CheckMore{More Data?}
+
+    CheckMore -->|yes| UpdateState[Update Cursor]
+    UpdateState --> Poll
+
+    CheckMore -->|no| Complete[All Data Processed]
+
+    Complete --> Aggregate[Aggregate Results]
+    Aggregate --> End[Workflow Complete]
+
+    Fetch -.->|error| HandleFetchError[Handle Fetch Error]
+    HandleFetchError --> Retry{Retry Available?}
+    Retry -->|yes| Wait([wait:30s])
+    Wait --> Poll
+    Retry -->|no| Fail[Mark as Failed]
+    Fail --> End

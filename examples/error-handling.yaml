@@ -1,0 +1,196 @@
+# Comprehensive Error Handling Example
+# Demonstrates: typed errors, general errors, error recovery, compensation
+
+workflow:
+  name: comprehensive-error-handling
+  version: "1.0"
+  description: |
+    Demonstrates all error handling patterns:
+    - Typed exception handlers
+    - General error handlers
+    - Error recovery workflows
+    - Compensation/rollback patterns
+
+steps:
+  # Entry point
+  - id: start
+    type: step
+    label: Begin Transaction
+    next: validate_input
+
+  # Input validation with typed errors
+  - id: validate_input
+    type: step
+    label: Validate Input
+    next: reserve_inventory
+    on_error_types:
+      ValueError: handle_validation
+      TypeError: handle_type
+
+  # Inventory reservation with retry
+  - id: reserve_inventory
+    type: step
+    label: Reserve Inventory
+    retry: 2
+    next: charge_payment
+    on_error_types:
+      InventoryError: handle_inventory
+    on_error: handle_general
+
+  # Payment with multiple typed error handlers
+  - id: charge_payment
+    type: step
+    label: Charge Payment
+    retry: 3
+    backoff: exponential
+    next: send_confirmation
+    on_error_types:
+      PaymentDeclined: handle_declined
+      InsufficientFunds: handle_insufficient
+      TimeoutError: handle_payment_timeout
+    on_error: handle_payment_error
+
+  # Confirmation with general error handler
+  - id: send_confirmation
+    type: step
+    label: Send Confirmation
+    next: complete
+    on_error: handle_notification_error
+
+  - id: complete
+    type: step
+    label: Transaction Complete
+    terminal: true
+
+  # === Error Handlers ===
+
+  # Validation errors - return immediately
+  - id: handle_validation
+    type: step
+    label: Handle Validation Error
+    next: return_validation_error
+
+  - id: return_validation_error
+    type: step
+    label: Return Validation Error
+    terminal: true
+
+  - id: handle_type
+    type: step
+    label: Handle Type Error
+    next: return_type_error
+
+  - id: return_type_error
+    type: step
+    label: Return Type Error
+    terminal: true
+
+  # Inventory error - try alternatives
+  - id: handle_inventory
+    type: step
+    label: Handle Inventory Error
+    next: check_alternate
+
+  - id: check_alternate
+    type: decision
+    label: Alternative Available?
+    field: has_alternative
+    branches:
+      "true": use_alternate
+      "false": release_holds
+
+  - id: use_alternate
+    type: step
+    label: Use Alternative Product
+    next: charge_payment
+
+  - id: release_holds
+    type: step
+    label: Release Holds
+    next: notify_unavailable
+
+  - id: notify_unavailable
+    type: step
+    label: Notify Unavailable
+    terminal: true
+
+  # General error handler
+  - id: handle_general
+    type: step
+    label: Handle General Error
+    next: log_error
+
+  - id: log_error
+    type: step
+    label: Log Error Details
+    next: release_holds
+
+  # Payment declined
+  - id: handle_declined
+    type: step
+    label: Handle Declined
+    next: suggest_alternate_payment
+
+  - id: suggest_alternate_payment
+    type: step
+    label: Suggest Alternate Payment
+    terminal: true
+
+  # Insufficient funds
+  - id: handle_insufficient
+    type: step
+    label: Handle Insufficient Funds
+    next: offer_partial_payment
+
+  - id: offer_partial_payment
+    type: step
+    label: Offer Partial Payment
+    terminal: true
+
+  # Payment timeout - retry after wait
+  - id: handle_payment_timeout
+    type: step
+    label: Handle Payment Timeout
+    next: retry_payment
+
+  - id: retry_payment
+    type: step
+    label: Queue Payment Retry
+    next: wait_retry
+
+  - id: wait_retry
+    type: wait
+    duration: 5m
+    next: charge_payment
+
+  # General payment error - compensate
+  - id: handle_payment_error
+    type: step
+    label: Handle Payment Error
+    next: compensate_inventory
+
+  - id: compensate_inventory
+    type: step
+    label: Release Reserved Inventory
+    next: notify_failure
+
+  - id: notify_failure
+    type: step
+    label: Notify Payment Failure
+    terminal: true
+
+  # Notification error - log and queue retry
+  - id: handle_notification_error
+    type: step
+    label: Handle Notification Error
+    next: log_notification_error
+
+  - id: log_notification_error
+    type: step
+    label: Log Notification Error
+    next: queue_retry_notification
+
+  - id: queue_retry_notification
+    type: step
+    label: Queue Notification Retry
+    terminal: true

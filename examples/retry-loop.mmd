@@ -1,0 +1,32 @@
+%% Retry Loop Example
+%% Demonstrates: retry loop construct with max attempts
+
+flowchart TD
+    Start[Start External Integration] --> Prepare[Prepare Request]
+    Prepare --> RetryLoop{{retry:5}}
+
+    RetryLoop --> CallAPI[Call External API timeout=30s]
+    CallAPI --> ValidateResponse{Valid Response?}
+
+    ValidateResponse -->|yes| ProcessResponse[Process Response]
+    ProcessResponse --> Success[Integration Complete]
+    Success --> End[Done]
+
+    ValidateResponse -->|no| LogInvalid[Log Invalid Response]
+    LogInvalid --> IncrementRetry[Increment Retry Counter]
+    IncrementRetry --> CheckRetry{Retries Exhausted?}
+
+    CheckRetry -->|no| BackoffWait([wait:5s])
+    BackoffWait --> RetryLoop
+
+    CheckRetry -->|yes| Exhausted[Max Retries Reached]
+    Exhausted --> Fallback[Use Fallback Data]
+    Fallback --> NotifyAdmin[Notify Admin]
+    NotifyAdmin --> End
+
+    CallAPI -.->|TimeoutError| HandleTimeout[Handle Timeout]
+    HandleTimeout --> IncrementRetry
+
+    CallAPI -.->|ConnectionError| HandleConnection[Handle Connection Error]
+    HandleConnection --> LongerWait([wait:30s])
+    LongerWait --> RetryLoop

@@ -1,0 +1,36 @@
+%% Saga Pattern Example
+%% Demonstrates: distributed transactions, compensating actions, rollback
+
+flowchart TD
+    Start[Start Saga] --> CreateOrder[Create Order]
+
+    %% Step 1: Create Order
+    CreateOrder -.->|error| CompensateOrder[Delete Order]
+    CreateOrder --> ReserveInventory[Reserve Inventory]
+
+    %% Step 2: Reserve Inventory
+    ReserveInventory -.->|error| CompensateInventory[Release Inventory]
+    CompensateInventory --> CompensateOrder
+    ReserveInventory --> ChargePayment[Charge Payment retry=3 backoff=exp]
+
+    %% Step 3: Charge Payment
+    ChargePayment -.->|error| CompensatePayment[Refund Payment]
+    CompensatePayment --> CompensateInventory
+    ChargePayment --> UpdateLoyalty[Update Loyalty Points]
+
+    %% Step 4: Update Loyalty
+    UpdateLoyalty -.->|error| CompensateLoyalty[Revert Loyalty Points]
+    CompensateLoyalty --> CompensatePayment
+    UpdateLoyalty --> SendConfirmation[Send Confirmation]
+
+    %% Step 5: Send Confirmation (no compensation needed)
+    SendConfirmation -.->|error| LogNotificationFailure[Log Notification Failure]
+    LogNotificationFailure --> Success
+    SendConfirmation --> Success[Saga Complete]
+
+    Success --> End[Done]
+
+    %% All compensations lead to failure
+    CompensateOrder --> SagaFailed[Saga Failed]
+    SagaFailed --> NotifyFailure[Notify Customer of Failure]
+    NotifyFailure --> End

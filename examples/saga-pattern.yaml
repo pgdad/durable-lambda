@@ -1,0 +1,104 @@
+# Saga Pattern Example
+# Demonstrates: distributed transactions, compensating actions, rollback
+
+workflow:
+  name: saga-order-processing
+  version: "1.0"
+  description: |
+    Implements the Saga pattern for distributed transactions.
+    Each step has a compensating action that runs on failure.
+    If any step fails, all previous steps are compensated in reverse order.
+
+steps:
+  # Entry point
+  - id: start
+    type: step
+    label: Start Saga
+    next: create_order
+
+  # === Forward Steps (each with compensation on error) ===
+
+  # Step 1: Create Order
+  - id: create_order
+    type: step
+    label: Create Order
+    next: reserve_inventory
+    on_error: compensate_order
+
+  # Step 2: Reserve Inventory
+  - id: reserve_inventory
+    type: step
+    label: Reserve Inventory
+    next: charge_payment
+    on_error: compensate_inventory
+
+  # Step 3: Charge Payment
+  - id: charge_payment
+    type: step
+    label: Charge Payment
+    retry: 3
+    backoff: exponential
+    next: update_loyalty
+    on_error: compensate_payment
+
+  # Step 4: Update Loyalty Points
+  - id: update_loyalty
+    type: step
+    label: Update Loyalty Points
+    next: send_confirmation
+    on_error: compensate_loyalty
+
+  # Step 5: Send Confirmation (best effort, no compensation needed)
+  - id: send_confirmation
+    type: step
+    label: Send Confirmation
+    next: success
+    on_error: log_notification_failure
+
+  - id: log_notification_failure
+    type: step
+    label: Log Notification Failure
+    next: success
+
+  - id: success
+    type: step
+    label: Saga Complete
+    terminal: true
+
+  # === Compensation Steps (reverse order) ===
+
+  # Compensate Step 4
+  - id: compensate_loyalty
+    type: step
+    label: Revert Loyalty Points
+    next: compensate_payment
+
+  # Compensate Step 3
+  - id: compensate_payment
+    type: step
+    label: Refund Payment
+    next: compensate_inventory
+
+  # Compensate Step 2
+  - id: compensate_inventory
+    type: step
+    label: Release Inventory
+    next: compensate_order
+
+  # Compensate Step 1
+  - id: compensate_order
+    type: step
+    label: Delete Order
+    next: saga_failed
+
+  # === Failure Outcome ===
+
+  - id: saga_failed
+    type: step
+    label: Saga Failed
+    next: notify_failure
+
+  - id: notify_failure
+    type: step
+    label: Notify Customer of Failure
+    terminal: true
