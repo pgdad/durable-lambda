@@ -89,7 +89,7 @@ def decision_workflow():
             label="Check",
             node_type=NodeType.DECISION,
             shape=NodeShape.DIAMOND,
-            field="status",
+            condition_field="status",
             branches={"yes": "approve", "no": "reject"},
         ),
         StepNode(

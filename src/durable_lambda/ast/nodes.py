@@ -52,6 +52,11 @@ class Duration:
 
     seconds: int
 
+    @property
+    def total_seconds(self) -> int:
+        """Return total seconds (alias for seconds attribute)."""
+        return self.seconds
+
     @classmethod
     def from_seconds(cls, n: int) -> Duration:
         return cls(seconds=n)
@@ -127,7 +132,7 @@ class WorkflowNode:
 
     id: str
     label: str
-    node_type: NodeType
+    node_type: NodeType | None = None
     shape: NodeShape | None = None
     is_terminal: bool = False
     is_error_handler: bool = False
@@ -152,7 +157,7 @@ class StepNode(WorkflowNode):
 class DecisionNode(WorkflowNode):
     """A conditional branch point."""
 
-    field: str | None = None  # Field to check in result
+    condition_field: str | None = None  # Field to check in result
     branches: dict[str, str] = field(default_factory=dict)  # condition -> next_node_id
     default: str | None = None  # Default branch if no match
 
@@ -160,6 +165,16 @@ class DecisionNode(WorkflowNode):
         self.node_type = NodeType.DECISION
         if self.shape is None:
             self.shape = NodeShape.DIAMOND
+
+    @property
+    def field(self) -> str | None:
+        """Alias for condition_field for backwards compatibility."""
+        return self.condition_field
+
+    @field.setter
+    def field(self, value: str | None) -> None:
+        """Set condition_field."""
+        self.condition_field = value
 
 
 @dataclass

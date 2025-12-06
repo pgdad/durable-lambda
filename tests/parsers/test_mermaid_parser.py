@@ -293,7 +293,10 @@ class TestMermaidReservedNodes:
 
     def test_parse_begin_end_variants(self, parser):
         """Alternative reserved IDs: BEGIN, END."""
-        mermaid = "flowchart TD\n    BEGIN[Start] --> A[Step] --> END[Done]"
+        mermaid = """flowchart TD
+    BEGIN[Start] --> A[Step]
+    A --> END[Done]
+"""
         workflow = parser.parse(mermaid)
         assert workflow.entry_point == "BEGIN"
         assert "END" in workflow.terminal_nodes

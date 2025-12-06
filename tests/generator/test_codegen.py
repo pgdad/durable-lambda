@@ -105,7 +105,7 @@ class TestCodeGeneratorDecision:
                 label="Check Status",
                 node_type=NodeType.DECISION,
                 shape=NodeShape.DIAMOND,
-                field="status",
+                condition_field="status",
                 branches={"approved": "process", "rejected": "reject"},
                 default="error",
             ),
@@ -544,7 +544,7 @@ class TestCodeGeneratorCompleteWorkflow:
                 label="Validate",
                 node_type=NodeType.DECISION,
                 shape=NodeShape.DIAMOND,
-                field="valid",
+                condition_field="valid",
                 branches={"true": "process", "false": "reject"},
             ),
             StepNode(

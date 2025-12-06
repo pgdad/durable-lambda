@@ -6,7 +6,7 @@ import tempfile
 import pytest
 from click.testing import CliRunner
 
-from durable_lambda.cli import cli
+from durable_lambda.cli import main as cli
 
 
 class TestCLIConvert:

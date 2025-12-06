@@ -573,23 +573,35 @@ class CodeGenerator:
 
         if node.loop_type == "foreach":
             lines.append(f'{indent}for {node.loop_var} in {result_var}.get("{node.loop_over}", []):')
-            lines.append(f"{indent}{self._indent}# Process each item")
-            for step_id in node.body:
-                func_name = self._to_function_name(step_id)
-                lines.append(f"{indent}{self._indent}context.step({func_name}({{{node.loop_var!r}: {node.loop_var}}}))")
+            if node.body:
+                lines.append(f"{indent}{self._indent}# Process each item")
+                for step_id in node.body:
+                    func_name = self._to_function_name(step_id)
+                    lines.append(f"{indent}{self._indent}context.step({func_name}({{{node.loop_var!r}: {node.loop_var}}}))")
+            else:
+                lines.append(f"{indent}{self._indent}# Process each item")
+                lines.append(f"{indent}{self._indent}pass  # TODO: Implement loop body")
         elif node.loop_type == "while":
             lines.append(f'{indent}while {result_var}.get("{node.condition}"):')
-            lines.append(f"{indent}{self._indent}# Loop body")
-            for step_id in node.body:
-                func_name = self._to_function_name(step_id)
-                lines.append(f"{indent}{self._indent}{result_var} = context.step({func_name}({result_var}))")
+            if node.body:
+                lines.append(f"{indent}{self._indent}# Loop body")
+                for step_id in node.body:
+                    func_name = self._to_function_name(step_id)
+                    lines.append(f"{indent}{self._indent}{result_var} = context.step({func_name}({result_var}))")
+            else:
+                lines.append(f"{indent}{self._indent}# Loop body")
+                lines.append(f"{indent}{self._indent}pass  # TODO: Implement loop body")
         elif node.loop_type == "retry":
             max_iter = node.max_iterations or 3
             lines.append(f"{indent}for _retry in range({max_iter}):")
             lines.append(f"{indent}{self._indent}try:")
-            for step_id in node.body:
-                func_name = self._to_function_name(step_id)
-                lines.append(f"{indent}{self._indent}{self._indent}{result_var} = context.step({func_name}({result_var}))")
+            if node.body:
+                for step_id in node.body:
+                    func_name = self._to_function_name(step_id)
+                    lines.append(f"{indent}{self._indent}{self._indent}{result_var} = context.step({func_name}({result_var}))")
+            else:
+                lines.append(f"{indent}{self._indent}{self._indent}# TODO: Implement retry body")
+                lines.append(f"{indent}{self._indent}{self._indent}pass")
             lines.append(f"{indent}{self._indent}{self._indent}break")
             lines.append(f"{indent}{self._indent}except Exception:")
             lines.append(f"{indent}{self._indent}{self._indent}if _retry == {max_iter - 1}:")

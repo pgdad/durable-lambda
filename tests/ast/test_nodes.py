@@ -158,7 +158,7 @@ class TestDecisionNode:
             label="Is Valid?",
             node_type=NodeType.DECISION,
             shape=NodeShape.DIAMOND,
-            field="status",
+            condition_field="status",
             branches={"approved": "process", "rejected": "reject"},
             default="error",
         )

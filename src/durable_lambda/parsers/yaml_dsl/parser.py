@@ -223,7 +223,7 @@ class YAMLDSLParser(BaseParser):
                 label=label,
                 shape=NodeShape.DIAMOND,
                 is_terminal=is_terminal,
-                field=step_data.get("field"),
+                condition_field=step_data.get("field"),
                 branches=step_data.get("branches", {}),
                 default=step_data.get("default"),
             )
