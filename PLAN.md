@@ -1508,155 +1508,2242 @@ def lambda_handler(event: dict, context: DurableContext) -> dict:
            raise ValueError(f"Cannot detect format for {filepath}")
    ```
 
-### Phase 8: Testing
+### Phase 8: Comprehensive Testing
 
-1. **Unit tests for Mermaid parser**
-   - Test node shape parsing (all 6 shapes)
-   - Test edge type parsing (solid, dotted, thick)
-   - Test edge label parsing
-   - Test subgraph parsing with titles
-   - Test label option parsing (retry, timeout, etc.)
+This phase covers all testing requirements including unit tests, integration tests, and AWS deployment tests. All tests should verify correct handling of every Durable Lambda SDK feature.
 
-   ```python
-   def test_parse_wait_label():
-       assert parse_wait_label("wait:30s") == WaitConfig(Duration.from_seconds(30))
-       assert parse_wait_label("wait:5m") == WaitConfig(Duration.from_minutes(5))
-       assert parse_wait_label("wait:2h") == WaitConfig(Duration.from_hours(2))
+---
 
-   def test_parse_callback_label():
-       result = parse_callback_label("callback:approval timeout=5m heartbeat=60s")
-       assert result.name == "approval"
-       assert result.timeout == Duration.from_minutes(5)
-       assert result.heartbeat == Duration.from_seconds(60)
-   ```
+## Comprehensive Test Plan
 
-2. **Unit tests for YAML DSL parser**
-   ```python
-   def test_parse_yaml_step():
-       yaml_content = """
-       workflow:
-         name: test
-       steps:
-         - id: step1
-           type: step
-           label: Test Step
-           retry: 3
-       """
-       workflow = YAMLDSLParser().parse(yaml_content)
-       assert workflow.nodes[0].id == "step1"
-       assert workflow.nodes[0].retry == 3
+### Test Categories Overview
 
-   def test_parse_yaml_decision():
-       yaml_content = """
-       workflow:
-         name: test
-       steps:
-         - id: check
-           type: decision
-           field: status
-           branches:
-             "approved": next_step
-             "rejected": error_step
-       """
-       workflow = YAMLDSLParser().parse(yaml_content)
-       assert len(workflow.nodes[0].branches) == 2
-   ```
+| Category | Purpose | Count |
+|----------|---------|-------|
+| **Parser Unit Tests** | Verify correct parsing of all input formats | 45+ |
+| **AST/IR Unit Tests** | Verify unified workflow representation | 20+ |
+| **Generator Unit Tests** | Verify correct Python code generation | 35+ |
+| **Integration Tests** | End-to-end workflow conversion | 25+ |
+| **Cross-Format Equivalence** | Same workflow produces same output | 10+ |
+| **AWS Deployment Tests** | Generated code works on real Lambda | 15+ |
+| **CLI Tests** | Command-line interface behavior | 10+ |
 
-3. **Unit tests for ASL parser**
-   ```python
-   def test_parse_asl_task():
-       asl_content = json.dumps({
-           "StartAt": "Task1",
-           "States": {
-               "Task1": {
-                   "Type": "Task",
-                   "Resource": "arn:aws:lambda:...",
-                   "End": True
-               }
-           }
-       })
-       workflow = ASLParser().parse(asl_content)
-       assert workflow.start_at == "Task1"
-       assert workflow.nodes[0].type == NodeType.STEP
+---
 
-   def test_parse_asl_choice():
-       asl_content = json.dumps({
-           "StartAt": "Choice1",
-           "States": {
-               "Choice1": {
-                   "Type": "Choice",
-                   "Choices": [
-                       {"Variable": "$.valid", "BooleanEquals": True, "Next": "Success"}
-                   ],
-                   "Default": "Fail"
-               },
-               "Success": {"Type": "Succeed"},
-               "Fail": {"Type": "Fail"}
-           }
-       })
-       workflow = ASLParser().parse(asl_content)
-       assert workflow.nodes[0].type == NodeType.DECISION
-   ```
+### 1. Mermaid Parser Unit Tests
 
-4. **Unit tests for generator**
-   - Test step function generation with options
-   - Test conditional generation from decision nodes
-   - Test wait code generation
-   - Test callback code generation
-   - Test parallel block generation
-   - Test try/except block generation
-   - Test edge label to condition mapping
+#### 1.1 Node Shape Parsing Tests
 
-5. **Cross-format equivalence tests**
-   ```python
-   def test_mermaid_yaml_equivalence():
-       """Same workflow in both formats should produce identical output"""
-       mermaid_workflow = MermaidParser().parse(MERMAID_FIXTURE)
-       yaml_workflow = YAMLDSLParser().parse(YAML_FIXTURE)
+```python
+# tests/parsers/test_mermaid_parser.py
 
-       mermaid_output = CodeGenerator().generate(mermaid_workflow)
-       yaml_output = CodeGenerator().generate(yaml_workflow)
+class TestMermaidNodeShapes:
+    """Test parsing of all 6 Mermaid node shapes"""
 
-       # Normalize and compare
-       assert normalize_code(mermaid_output) == normalize_code(yaml_output)
-   ```
+    def test_parse_rectangle_node(self):
+        """Rectangle [label] → Step node"""
+        mermaid = "flowchart TD\n    A[Process Order]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].id == "A"
+        assert ast.nodes[0].label == "Process Order"
+        assert ast.nodes[0].shape == NodeShape.RECTANGLE
 
-6. **Integration tests**
-   - End-to-end conversion tests for all formats
-   - Validate generated code is syntactically correct (ast.parse)
-   - Validate generated code imports successfully
-   - Validate generated code structure matches expected patterns
+    def test_parse_rectangle_with_options(self):
+        """Rectangle with retry/timeout options"""
+        mermaid = "flowchart TD\n    A[Process Order retry=3 timeout=30s]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].options.retry == 3
+        assert ast.nodes[0].options.timeout == Duration.from_seconds(30)
 
-7. **Test fixtures structure**
-   ```
-   fixtures/
-   ├── mermaid/
-   │   ├── simple_linear.mmd
-   │   ├── single_decision.mmd
-   │   ├── wait_pattern.mmd
-   │   ├── callback_pattern.mmd
-   │   ├── parallel_block.mmd
-   │   └── complex_workflow.mmd
-   ├── yaml/
-   │   ├── simple_linear.yaml
-   │   ├── single_decision.yaml
-   │   ├── wait_pattern.yaml
-   │   ├── callback_pattern.yaml
-   │   ├── parallel_block.yaml
-   │   └── complex_workflow.yaml
-   ├── asl/
-   │   ├── simple_linear.asl.json
-   │   ├── single_decision.asl.json
-   │   ├── wait_pattern.asl.json
-   │   └── parallel_block.asl.json
-   └── expected/
-       ├── simple_linear.py
-       ├── single_decision.py
-       ├── wait_pattern.py
-       ├── callback_pattern.py
-       ├── parallel_block.py
-       └── complex_workflow.py
-   ```
+    def test_parse_rectangle_with_backoff(self):
+        """Rectangle with backoff strategy"""
+        mermaid = "flowchart TD\n    A[Process retry=5 backoff=exp]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].options.backoff == "exponential"
+
+    def test_parse_diamond_node(self):
+        """Diamond {label} → Decision node"""
+        mermaid = "flowchart TD\n    D{Is Valid?}"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].shape == NodeShape.DIAMOND
+        assert ast.nodes[0].label == "Is Valid?"
+
+    def test_parse_stadium_node_wait(self):
+        """Stadium ([wait:Xs]) → Wait operation"""
+        mermaid = "flowchart TD\n    W([wait:30s])"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].shape == NodeShape.STADIUM
+        assert ast.nodes[0].options.duration == Duration.from_seconds(30)
+
+    def test_parse_stadium_wait_minutes(self):
+        """Stadium with minutes duration"""
+        mermaid = "flowchart TD\n    W([wait:5m])"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].options.duration == Duration.from_minutes(5)
+
+    def test_parse_stadium_wait_hours(self):
+        """Stadium with hours duration"""
+        mermaid = "flowchart TD\n    W([wait:2h])"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].options.duration == Duration.from_hours(2)
+
+    def test_parse_stadium_wait_days(self):
+        """Stadium with days duration"""
+        mermaid = "flowchart TD\n    W([wait:1d])"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].options.duration == Duration.from_days(1)
+
+    def test_parse_circle_node_callback(self):
+        """Circle ((callback:name)) → Callback operation"""
+        mermaid = "flowchart TD\n    C((callback:approval))"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].shape == NodeShape.CIRCLE
+        assert ast.nodes[0].options.name == "approval"
+
+    def test_parse_circle_callback_with_timeout(self):
+        """Callback with timeout configuration"""
+        mermaid = "flowchart TD\n    C((callback:approval timeout=10m))"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].options.timeout == Duration.from_minutes(10)
+
+    def test_parse_circle_callback_with_heartbeat(self):
+        """Callback with heartbeat configuration"""
+        mermaid = "flowchart TD\n    C((callback:approval timeout=10m heartbeat=60s))"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].options.heartbeat == Duration.from_seconds(60)
+
+    def test_parse_subroutine_node(self):
+        """Subroutine [[label]] → Nested workflow invocation"""
+        mermaid = "flowchart TD\n    S[[Process Subworkflow]]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].shape == NodeShape.SUBROUTINE
+
+    def test_parse_subroutine_invoke(self):
+        """Subroutine with explicit handler name"""
+        mermaid = "flowchart TD\n    S[[invoke:other_handler]]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].options.handler == "other_handler"
+
+    def test_parse_hexagon_foreach(self):
+        """Hexagon {{foreach:items}} → Loop construct"""
+        mermaid = "flowchart TD\n    L{{foreach:items}}"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].shape == NodeShape.HEXAGON
+        assert ast.nodes[0].options.loop_type == "foreach"
+        assert ast.nodes[0].options.value == "items"
+
+    def test_parse_hexagon_while(self):
+        """Hexagon with while loop"""
+        mermaid = "flowchart TD\n    L{{while:has_more}}"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].options.loop_type == "while"
+
+    def test_parse_hexagon_retry(self):
+        """Hexagon with retry block"""
+        mermaid = "flowchart TD\n    L{{retry:3}}"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[0].options.loop_type == "retry"
+        assert ast.nodes[0].options.value == "3"
+```
+
+#### 1.2 Edge Type Parsing Tests
+
+```python
+class TestMermaidEdges:
+    """Test parsing of all edge types and labels"""
+
+    def test_parse_solid_edge(self):
+        """Solid arrow --> → Sequential execution"""
+        mermaid = "flowchart TD\n    A[Step1] --> B[Step2]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.edges[0].edge_type == EdgeType.SOLID
+        assert ast.edges[0].source == "A"
+        assert ast.edges[0].target == "B"
+
+    def test_parse_solid_edge_with_label(self):
+        """Solid arrow with label → Conditional branch"""
+        mermaid = "flowchart TD\n    A{Check} -->|yes| B[Accept]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.edges[0].label == "yes"
+
+    def test_parse_dotted_edge(self):
+        """Dotted arrow -.-> → Error/exception path"""
+        mermaid = "flowchart TD\n    A[Risky] -.-> E[Handle Error]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.edges[0].edge_type == EdgeType.DOTTED
+
+    def test_parse_dotted_edge_with_error_type(self):
+        """Dotted arrow with error type label"""
+        mermaid = "flowchart TD\n    A[Risky] -.->|ValueError| E[Handle]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.edges[0].label == "ValueError"
+
+    def test_parse_thick_edge(self):
+        """Thick arrow ==> → Retry path"""
+        mermaid = "flowchart TD\n    A[Step] ==> A"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.edges[0].edge_type == EdgeType.THICK
+
+    def test_parse_multiple_edges_same_source(self):
+        """Multiple edges from decision node"""
+        mermaid = """flowchart TD
+            D{Valid?} -->|yes| A[Accept]
+            D -->|no| R[Reject]
+        """
+        ast = MermaidParser().parse(mermaid)
+        assert len(ast.edges) == 2
+        assert {e.label for e in ast.edges} == {"yes", "no"}
+
+    def test_parse_edge_label_field_value(self):
+        """Edge label with field=value format"""
+        mermaid = "flowchart TD\n    D{Check} -->|status=approved| A[Proceed]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.edges[0].label == "status=approved"
+
+    def test_parse_edge_to_callback_outcomes(self):
+        """Callback node with multiple outcome edges"""
+        mermaid = """flowchart TD
+            C((callback:approval)) -->|approved| A[Process]
+            C -->|rejected| R[Deny]
+            C -->|timeout| T[Timeout]
+        """
+        ast = MermaidParser().parse(mermaid)
+        assert len(ast.edges) == 3
+```
+
+#### 1.3 Subgraph Parsing Tests
+
+```python
+class TestMermaidSubgraphs:
+    """Test parsing of subgraphs for parallel, try, transaction blocks"""
+
+    def test_parse_parallel_subgraph(self):
+        """Parallel subgraph → Concurrent execution"""
+        mermaid = """flowchart TD
+            subgraph parallel_tasks [parallel]
+                A[Task 1]
+                B[Task 2]
+                C[Task 3]
+            end
+        """
+        ast = MermaidParser().parse(mermaid)
+        assert len(ast.subgraphs) == 1
+        assert ast.subgraphs[0].title == "parallel"
+        assert len(ast.subgraphs[0].nodes) == 3
+
+    def test_parse_try_subgraph(self):
+        """Try subgraph → Exception handling block"""
+        mermaid = """flowchart TD
+            subgraph try_block [try]
+                A[Risky Operation]
+            end
+            A -.->|error| E[Handle Error]
+        """
+        ast = MermaidParser().parse(mermaid)
+        assert ast.subgraphs[0].title == "try"
+
+    def test_parse_transaction_subgraph(self):
+        """Transaction subgraph → Atomic operations with rollback"""
+        mermaid = """flowchart TD
+            subgraph tx [transaction]
+                A[Debit]
+                B[Credit]
+            end
+            tx -.->|rollback| R[Rollback Handler]
+        """
+        ast = MermaidParser().parse(mermaid)
+        assert ast.subgraphs[0].title == "transaction"
+
+    def test_parse_nested_subgraphs(self):
+        """Nested subgraphs (parallel inside try)"""
+        mermaid = """flowchart TD
+            subgraph outer_try [try]
+                subgraph inner_parallel [parallel]
+                    A[Task 1]
+                    B[Task 2]
+                end
+            end
+        """
+        ast = MermaidParser().parse(mermaid)
+        assert len(ast.subgraphs) >= 1
+
+    def test_parse_subgraph_connections(self):
+        """Edges connecting to/from subgraphs"""
+        mermaid = """flowchart TD
+            Start[Init] --> parallel_block
+            subgraph parallel_block [parallel]
+                A[Task 1]
+                B[Task 2]
+            end
+            parallel_block --> End[Complete]
+        """
+        ast = MermaidParser().parse(mermaid)
+        # Verify edges connect to subgraph
+        subgraph_edges = [e for e in ast.edges if "parallel_block" in (e.source, e.target)]
+        assert len(subgraph_edges) == 2
+```
+
+#### 1.4 Reserved Node ID Tests
+
+```python
+class TestMermaidReservedNodes:
+    """Test handling of reserved node IDs"""
+
+    def test_parse_start_node(self):
+        """Start node recognized as entry point"""
+        mermaid = "flowchart TD\n    Start[Begin] --> A[Step1]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.entry_point == "Start"
+
+    def test_parse_end_node(self):
+        """End node recognized as terminal"""
+        mermaid = "flowchart TD\n    A[Step1] --> End[Complete]"
+        ast = MermaidParser().parse(mermaid)
+        assert "End" in ast.terminal_nodes
+
+    def test_parse_error_node(self):
+        """Error node recognized as error handler"""
+        mermaid = "flowchart TD\n    A[Step] -.-> Error[Handle Error]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.nodes[-1].is_error_handler
+
+    def test_parse_begin_end_variants(self):
+        """Alternative reserved IDs: BEGIN, END"""
+        mermaid = "flowchart TD\n    BEGIN[Start] --> A --> END[Done]"
+        ast = MermaidParser().parse(mermaid)
+        assert ast.entry_point == "BEGIN"
+        assert "END" in ast.terminal_nodes
+```
+
+#### 1.5 Label Parser Unit Tests
+
+```python
+class TestLabelParser:
+    """Test label parsing utilities"""
+
+    def test_parse_step_label_simple(self):
+        """Simple step label"""
+        result = parse_step_label("Process Order")
+        assert result.name == "Process Order"
+        assert result.options is None
+
+    def test_parse_step_label_with_retry(self):
+        """Step label with retry count"""
+        result = parse_step_label("Process Order retry=3")
+        assert result.name == "Process Order"
+        assert result.options.retry == 3
+
+    def test_parse_step_label_full_options(self):
+        """Step label with all options"""
+        result = parse_step_label("Process retry=3 backoff=exp timeout=30s")
+        assert result.options.retry == 3
+        assert result.options.backoff == "exponential"
+        assert result.options.timeout == Duration.from_seconds(30)
+
+    def test_parse_wait_label_seconds(self):
+        """Wait label with seconds"""
+        result = parse_wait_label("wait:30s")
+        assert result.duration == Duration.from_seconds(30)
+
+    def test_parse_wait_label_minutes(self):
+        """Wait label with minutes"""
+        result = parse_wait_label("wait:5m")
+        assert result.duration == Duration.from_minutes(5)
+
+    def test_parse_wait_label_hours(self):
+        """Wait label with hours"""
+        result = parse_wait_label("wait:2h")
+        assert result.duration == Duration.from_hours(2)
+
+    def test_parse_wait_label_days(self):
+        """Wait label with days"""
+        result = parse_wait_label("wait:1d")
+        assert result.duration == Duration.from_days(1)
+
+    def test_parse_callback_label_simple(self):
+        """Simple callback label"""
+        result = parse_callback_label("callback:approval")
+        assert result.name == "approval"
+
+    def test_parse_callback_label_with_timeout(self):
+        """Callback label with timeout"""
+        result = parse_callback_label("callback:approval timeout=10m")
+        assert result.name == "approval"
+        assert result.timeout == Duration.from_minutes(10)
+
+    def test_parse_callback_label_full(self):
+        """Callback label with all options"""
+        result = parse_callback_label("callback:approval timeout=10m heartbeat=60s")
+        assert result.name == "approval"
+        assert result.timeout == Duration.from_minutes(10)
+        assert result.heartbeat == Duration.from_seconds(60)
+
+    def test_parse_loop_label_foreach(self):
+        """Foreach loop label"""
+        result = parse_loop_label("foreach:items")
+        assert result.loop_type == "foreach"
+        assert result.value == "items"
+
+    def test_parse_loop_label_while(self):
+        """While loop label"""
+        result = parse_loop_label("while:has_more")
+        assert result.loop_type == "while"
+        assert result.value == "has_more"
+
+    def test_parse_loop_label_retry(self):
+        """Retry loop label"""
+        result = parse_loop_label("retry:3")
+        assert result.loop_type == "retry"
+        assert result.value == "3"
+
+    def test_parse_invoke_label(self):
+        """Invoke handler label"""
+        result = parse_invoke_label("invoke:other_handler")
+        assert result.handler == "other_handler"
+```
+
+---
+
+### 2. YAML DSL Parser Unit Tests
+
+```python
+# tests/parsers/test_yaml_parser.py
+
+class TestYAMLDSLParser:
+    """Test YAML DSL parsing"""
+
+    def test_parse_workflow_metadata(self):
+        """Parse workflow name, version, description"""
+        yaml_content = """
+        workflow:
+          name: order-processing
+          version: "1.0"
+          description: Process incoming orders
+        steps: []
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.name == "order-processing"
+        assert workflow.version == "1.0"
+        assert workflow.description == "Process incoming orders"
+
+    def test_parse_step_type_step(self):
+        """Parse basic step type"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: process
+            type: step
+            label: Process Order
+            next: complete
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].type == NodeType.STEP
+        assert workflow.nodes[0].label == "Process Order"
+
+    def test_parse_step_with_retry(self):
+        """Parse step with retry configuration"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: process
+            type: step
+            label: Process
+            retry: 3
+            backoff: exponential
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].options.retry == 3
+        assert workflow.nodes[0].options.backoff == "exponential"
+
+    def test_parse_step_with_timeout(self):
+        """Parse step with timeout"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: process
+            type: step
+            timeout: 30s
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].options.timeout == Duration.from_seconds(30)
+
+    def test_parse_step_terminal(self):
+        """Parse terminal step"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: complete
+            type: step
+            label: Complete
+            terminal: true
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].is_terminal
+
+    def test_parse_decision_type(self):
+        """Parse decision step with branches"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: check
+            type: decision
+            label: Check Status
+            field: status
+            branches:
+              "approved": process
+              "rejected": reject
+            default: error
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].type == NodeType.DECISION
+        assert workflow.nodes[0].field == "status"
+        assert workflow.nodes[0].branches["approved"] == "process"
+        assert workflow.nodes[0].default == "error"
+
+    def test_parse_wait_type(self):
+        """Parse wait step"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: pause
+            type: wait
+            duration: 5m
+            next: continue
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].type == NodeType.WAIT
+        assert workflow.nodes[0].duration == Duration.from_minutes(5)
+
+    def test_parse_callback_type(self):
+        """Parse callback step"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: await_approval
+            type: callback
+            name: approval
+            timeout: 10m
+            heartbeat: 60s
+            on_success: process
+            on_timeout: handle_timeout
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].type == NodeType.CALLBACK
+        assert workflow.nodes[0].callback_name == "approval"
+        assert workflow.nodes[0].timeout == Duration.from_minutes(10)
+        assert workflow.nodes[0].heartbeat == Duration.from_seconds(60)
+
+    def test_parse_callback_with_reject_handler(self):
+        """Parse callback with rejection handler"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: await_approval
+            type: callback
+            name: approval
+            on_success: process
+            on_reject: handle_rejection
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].on_reject == "handle_rejection"
+
+    def test_parse_parallel_type(self):
+        """Parse parallel execution step"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: parallel_checks
+            type: parallel
+            steps:
+              - check_inventory
+              - validate_payment
+              - verify_address
+            join: all
+            next: process
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].type == NodeType.PARALLEL
+        assert len(workflow.nodes[0].parallel_steps) == 3
+        assert workflow.nodes[0].join == "all"
+
+    def test_parse_parallel_join_any(self):
+        """Parse parallel with 'any' join strategy"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: parallel
+            type: parallel
+            steps: [a, b, c]
+            join: any
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].join == "any"
+
+    def test_parse_loop_type_foreach(self):
+        """Parse foreach loop"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: process_items
+            type: loop
+            over: items
+            as: item
+            body:
+              - process_single
+              - validate_item
+            next: complete
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].type == NodeType.LOOP
+        assert workflow.nodes[0].loop_over == "items"
+        assert workflow.nodes[0].loop_var == "item"
+
+    def test_parse_invoke_type(self):
+        """Parse nested workflow invocation"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: sub_workflow
+            type: invoke
+            handler: other_lambda_handler
+            next: continue
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].type == NodeType.INVOKE
+        assert workflow.nodes[0].handler == "other_lambda_handler"
+
+    def test_parse_transaction_type(self):
+        """Parse transaction block with rollback"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: transfer
+            type: transaction
+            steps:
+              - debit_account
+              - credit_account
+            on_rollback: rollback_handler
+            next: confirm
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].type == NodeType.TRANSACTION
+        assert workflow.nodes[0].on_rollback == "rollback_handler"
+
+    def test_parse_error_handling(self):
+        """Parse step with error handlers"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: risky
+            type: step
+            label: Risky Operation
+            on_error: generic_handler
+            on_error_types:
+              ValueError: value_error_handler
+              TimeoutError: timeout_handler
+        """
+        workflow = YAMLDSLParser().parse(yaml_content)
+        assert workflow.nodes[0].on_error == "generic_handler"
+        assert workflow.nodes[0].on_error_types["ValueError"] == "value_error_handler"
+
+    def test_parse_invalid_yaml_missing_workflow(self):
+        """Reject YAML without workflow section"""
+        yaml_content = """
+        steps:
+          - id: step1
+            type: step
+        """
+        with pytest.raises(ValidationError):
+            YAMLDSLParser().parse(yaml_content)
+
+    def test_parse_invalid_yaml_missing_step_id(self):
+        """Reject step without ID"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - type: step
+            label: Missing ID
+        """
+        with pytest.raises(ValidationError):
+            YAMLDSLParser().parse(yaml_content)
+
+    def test_parse_invalid_yaml_unknown_step_type(self):
+        """Reject unknown step type"""
+        yaml_content = """
+        workflow:
+          name: test
+        steps:
+          - id: step1
+            type: unknown_type
+        """
+        with pytest.raises(ValidationError):
+            YAMLDSLParser().parse(yaml_content)
+```
+
+---
+
+### 3. ASL Parser Unit Tests
+
+```python
+# tests/parsers/test_asl_parser.py
+
+class TestASLParser:
+    """Test AWS Step Functions ASL parsing"""
+
+    def test_parse_task_state(self):
+        """Parse Task state → Step"""
+        asl = {
+            "StartAt": "Task1",
+            "States": {
+                "Task1": {
+                    "Type": "Task",
+                    "Resource": "arn:aws:lambda:us-east-1:123456789:function:test",
+                    "End": True
+                }
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        assert workflow.start_at == "Task1"
+        assert workflow.nodes[0].type == NodeType.STEP
+
+    def test_parse_task_state_with_retry(self):
+        """Parse Task state with retry policy"""
+        asl = {
+            "StartAt": "Task1",
+            "States": {
+                "Task1": {
+                    "Type": "Task",
+                    "Resource": "arn:aws:lambda:...",
+                    "Retry": [{
+                        "ErrorEquals": ["States.TaskFailed"],
+                        "MaxAttempts": 3,
+                        "BackoffRate": 2.0
+                    }],
+                    "End": True
+                }
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        assert workflow.nodes[0].options.retry == 3
+        assert workflow.nodes[0].options.backoff == "exponential"
+
+    def test_parse_task_state_with_catch(self):
+        """Parse Task state with Catch block"""
+        asl = {
+            "StartAt": "Task1",
+            "States": {
+                "Task1": {
+                    "Type": "Task",
+                    "Resource": "arn:aws:lambda:...",
+                    "Catch": [{
+                        "ErrorEquals": ["States.ALL"],
+                        "Next": "ErrorHandler"
+                    }],
+                    "Next": "Success"
+                },
+                "ErrorHandler": {"Type": "Fail"},
+                "Success": {"Type": "Succeed"}
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        assert workflow.nodes[0].on_error == "ErrorHandler"
+
+    def test_parse_choice_state(self):
+        """Parse Choice state → Decision"""
+        asl = {
+            "StartAt": "Choice1",
+            "States": {
+                "Choice1": {
+                    "Type": "Choice",
+                    "Choices": [
+                        {"Variable": "$.valid", "BooleanEquals": True, "Next": "Accept"}
+                    ],
+                    "Default": "Reject"
+                },
+                "Accept": {"Type": "Succeed"},
+                "Reject": {"Type": "Fail"}
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        assert workflow.nodes[0].type == NodeType.DECISION
+
+    def test_parse_choice_numeric_comparison(self):
+        """Parse Choice with numeric comparisons"""
+        asl = {
+            "StartAt": "Choice1",
+            "States": {
+                "Choice1": {
+                    "Type": "Choice",
+                    "Choices": [
+                        {"Variable": "$.amount", "NumericGreaterThan": 100, "Next": "HighValue"},
+                        {"Variable": "$.amount", "NumericLessThanEquals": 100, "Next": "LowValue"}
+                    ],
+                    "Default": "Unknown"
+                },
+                "HighValue": {"Type": "Succeed"},
+                "LowValue": {"Type": "Succeed"},
+                "Unknown": {"Type": "Fail"}
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        # Verify conditions are properly converted
+
+    def test_parse_choice_string_comparison(self):
+        """Parse Choice with string comparisons"""
+        asl = {
+            "StartAt": "Choice1",
+            "States": {
+                "Choice1": {
+                    "Type": "Choice",
+                    "Choices": [
+                        {"Variable": "$.status", "StringEquals": "approved", "Next": "Process"}
+                    ],
+                    "Default": "Reject"
+                },
+                "Process": {"Type": "Succeed"},
+                "Reject": {"Type": "Fail"}
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        assert "status" in str(workflow.nodes[0].branches)
+
+    def test_parse_choice_and_or_not(self):
+        """Parse Choice with And/Or/Not operators"""
+        asl = {
+            "StartAt": "Choice1",
+            "States": {
+                "Choice1": {
+                    "Type": "Choice",
+                    "Choices": [{
+                        "And": [
+                            {"Variable": "$.valid", "BooleanEquals": True},
+                            {"Variable": "$.amount", "NumericGreaterThan": 0}
+                        ],
+                        "Next": "Process"
+                    }],
+                    "Default": "Reject"
+                },
+                "Process": {"Type": "Succeed"},
+                "Reject": {"Type": "Fail"}
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+
+    def test_parse_wait_state_seconds(self):
+        """Parse Wait state with Seconds"""
+        asl = {
+            "StartAt": "Wait1",
+            "States": {
+                "Wait1": {
+                    "Type": "Wait",
+                    "Seconds": 30,
+                    "Next": "Continue"
+                },
+                "Continue": {"Type": "Succeed"}
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        assert workflow.nodes[0].type == NodeType.WAIT
+        assert workflow.nodes[0].duration == Duration.from_seconds(30)
+
+    def test_parse_wait_state_timestamp(self):
+        """Parse Wait state with Timestamp"""
+        asl = {
+            "StartAt": "Wait1",
+            "States": {
+                "Wait1": {
+                    "Type": "Wait",
+                    "Timestamp": "2025-01-01T00:00:00Z",
+                    "Next": "Continue"
+                },
+                "Continue": {"Type": "Succeed"}
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        # Timestamp waits converted to appropriate handling
+
+    def test_parse_parallel_state(self):
+        """Parse Parallel state → Parallel execution"""
+        asl = {
+            "StartAt": "Parallel1",
+            "States": {
+                "Parallel1": {
+                    "Type": "Parallel",
+                    "Branches": [
+                        {"StartAt": "Branch1", "States": {"Branch1": {"Type": "Succeed"}}},
+                        {"StartAt": "Branch2", "States": {"Branch2": {"Type": "Succeed"}}}
+                    ],
+                    "End": True
+                }
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        assert workflow.nodes[0].type == NodeType.PARALLEL
+        assert len(workflow.nodes[0].branches) == 2
+
+    def test_parse_map_state(self):
+        """Parse Map state → Loop"""
+        asl = {
+            "StartAt": "Map1",
+            "States": {
+                "Map1": {
+                    "Type": "Map",
+                    "ItemsPath": "$.items",
+                    "Iterator": {
+                        "StartAt": "ProcessItem",
+                        "States": {"ProcessItem": {"Type": "Succeed"}}
+                    },
+                    "End": True
+                }
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        assert workflow.nodes[0].type == NodeType.LOOP
+        assert workflow.nodes[0].loop_over == "items"
+
+    def test_parse_pass_state(self):
+        """Parse Pass state → Pass-through"""
+        asl = {
+            "StartAt": "Pass1",
+            "States": {
+                "Pass1": {
+                    "Type": "Pass",
+                    "Result": {"processed": True},
+                    "Next": "Continue"
+                },
+                "Continue": {"Type": "Succeed"}
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        # Pass states may be optimized out or kept
+
+    def test_parse_succeed_state(self):
+        """Parse Succeed state → Terminal"""
+        asl = {
+            "StartAt": "Success",
+            "States": {
+                "Success": {"Type": "Succeed"}
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        assert workflow.nodes[0].is_terminal
+        assert workflow.nodes[0].is_success
+
+    def test_parse_fail_state(self):
+        """Parse Fail state → Exception"""
+        asl = {
+            "StartAt": "Fail",
+            "States": {
+                "Fail": {
+                    "Type": "Fail",
+                    "Error": "ValidationError",
+                    "Cause": "Invalid input"
+                }
+            }
+        }
+        workflow = ASLParser().parse(json.dumps(asl))
+        assert workflow.nodes[0].is_terminal
+        assert workflow.nodes[0].is_failure
+        assert workflow.nodes[0].error == "ValidationError"
+```
+
+---
+
+### 4. Code Generator Unit Tests
+
+```python
+# tests/test_generator.py
+
+class TestCodeGeneratorSteps:
+    """Test generation of step functions"""
+
+    def test_generate_simple_step(self):
+        """Generate basic @durable_step function"""
+        node = StepNode(id="process_order", label="Process Order")
+        code = CodeGenerator().generate_step_function(node)
+        assert "@durable_step" in code
+        assert "def process_order(" in code
+        assert "StepContext" in code
+        assert "Process Order" in code  # Logger message
+
+    def test_generate_step_with_retry(self):
+        """Generate step with retry_count decorator argument"""
+        node = StepNode(id="process", label="Process", options=NodeOptions(retry=3))
+        code = CodeGenerator().generate_step_function(node)
+        assert "@durable_step(retry_count=3)" in code
+
+    def test_generate_step_with_backoff(self):
+        """Generate step with backoff configuration"""
+        node = StepNode(
+            id="process",
+            label="Process",
+            options=NodeOptions(retry=5, backoff="exponential")
+        )
+        code = CodeGenerator().generate_step_function(node)
+        assert "retry_count=5" in code
+        # Backoff configuration in decorator or comments
+
+    def test_generate_step_with_timeout(self):
+        """Generate step with timeout configuration"""
+        node = StepNode(
+            id="process",
+            label="Process",
+            options=NodeOptions(timeout=Duration.from_seconds(30))
+        )
+        code = CodeGenerator().generate_step_function(node)
+        # Timeout handling in generated code
+
+    def test_generate_step_snake_case_conversion(self):
+        """Convert node ID to valid Python function name"""
+        node = StepNode(id="ProcessOrder", label="Process Order")
+        code = CodeGenerator().generate_step_function(node)
+        assert "def process_order(" in code
+
+    def test_generate_step_reserved_word_handling(self):
+        """Handle Python reserved words in function names"""
+        node = StepNode(id="import", label="Import Data")
+        code = CodeGenerator().generate_step_function(node)
+        assert "def import_(" in code or "def import_data(" in code
+
+
+class TestCodeGeneratorHandler:
+    """Test generation of handler function"""
+
+    def test_generate_handler_imports(self):
+        """Generate correct imports"""
+        workflow = Workflow(nodes=[StepNode(id="step1", label="Step 1")])
+        code = CodeGenerator().generate(workflow)
+        assert "from aws_durable_execution_sdk_python" in code
+        assert "Duration" in code
+        assert "DurableContext" in code
+        assert "StepContext" in code
+        assert "durable_step" in code
+        assert "durable_execution" in code
+
+    def test_generate_handler_with_callbacks_imports(self):
+        """Generate CallbackConfig import when callbacks present"""
+        workflow = Workflow(nodes=[
+            CallbackNode(id="wait", name="approval")
+        ])
+        code = CodeGenerator().generate(workflow)
+        assert "CallbackConfig" in code
+
+    def test_generate_handler_decorator(self):
+        """Generate @durable_execution decorator"""
+        workflow = Workflow(nodes=[])
+        code = CodeGenerator().generate(workflow)
+        assert "@durable_execution" in code
+
+    def test_generate_handler_signature(self):
+        """Generate correct handler signature"""
+        workflow = Workflow(nodes=[])
+        code = CodeGenerator().generate(workflow)
+        assert "def lambda_handler(event: dict, context: DurableContext)" in code
+
+    def test_generate_custom_handler_name(self):
+        """Generate custom handler name"""
+        workflow = Workflow(nodes=[])
+        code = CodeGenerator().generate(workflow, handler_name="my_handler")
+        assert "def my_handler(event: dict, context: DurableContext)" in code
+
+
+class TestCodeGeneratorWait:
+    """Test generation of wait operations"""
+
+    def test_generate_wait_seconds(self):
+        """Generate context.wait() with seconds"""
+        node = WaitNode(id="pause", duration=Duration.from_seconds(30))
+        code = CodeGenerator().generate_wait_code(node)
+        assert "context.wait(Duration.from_seconds(30))" in code
+
+    def test_generate_wait_minutes(self):
+        """Generate context.wait() with minutes"""
+        node = WaitNode(id="pause", duration=Duration.from_minutes(5))
+        code = CodeGenerator().generate_wait_code(node)
+        assert "context.wait(Duration.from_minutes(5))" in code
+
+    def test_generate_wait_hours(self):
+        """Generate context.wait() with hours"""
+        node = WaitNode(id="pause", duration=Duration.from_hours(2))
+        code = CodeGenerator().generate_wait_code(node)
+        assert "context.wait(Duration.from_hours(2))" in code
+
+    def test_generate_wait_days(self):
+        """Generate context.wait() with days"""
+        node = WaitNode(id="pause", duration=Duration.from_days(1))
+        code = CodeGenerator().generate_wait_code(node)
+        assert "context.wait(Duration.from_days(1))" in code
+
+
+class TestCodeGeneratorCallback:
+    """Test generation of callback operations"""
+
+    def test_generate_callback_basic(self):
+        """Generate basic callback creation"""
+        node = CallbackNode(id="wait", name="approval")
+        code = CodeGenerator().generate_callback_code(node)
+        assert "context.create_callback" in code
+        assert '"approval"' in code
+
+    def test_generate_callback_with_timeout(self):
+        """Generate callback with timeout config"""
+        node = CallbackNode(
+            id="wait",
+            name="approval",
+            timeout=Duration.from_minutes(10)
+        )
+        code = CodeGenerator().generate_callback_code(node)
+        assert "CallbackConfig" in code
+        assert "timeout=Duration.from_minutes(10)" in code
+
+    def test_generate_callback_with_heartbeat(self):
+        """Generate callback with heartbeat config"""
+        node = CallbackNode(
+            id="wait",
+            name="approval",
+            timeout=Duration.from_minutes(10),
+            heartbeat=Duration.from_seconds(60)
+        )
+        code = CodeGenerator().generate_callback_code(node)
+        assert "heartbeat_timeout=Duration.from_seconds(60)" in code
+
+    def test_generate_callback_result_handling(self):
+        """Generate callback result retrieval"""
+        node = CallbackNode(id="wait", name="approval")
+        code = CodeGenerator().generate_callback_code(node)
+        assert "callback.result()" in code or ".result()" in code
+
+    def test_generate_callback_timeout_handling(self):
+        """Generate callback timeout exception handling"""
+        node = CallbackNode(
+            id="wait",
+            name="approval",
+            timeout=Duration.from_minutes(10),
+            on_timeout="handle_timeout"
+        )
+        code = CodeGenerator().generate_callback_code(node)
+        assert "except TimeoutError" in code or "TimeoutError" in code
+
+
+class TestCodeGeneratorDecision:
+    """Test generation of conditional branching"""
+
+    def test_generate_decision_if_else(self):
+        """Generate if/else from decision node"""
+        node = DecisionNode(
+            id="check",
+            label="Is Valid?",
+            branches={"yes": "accept", "no": "reject"}
+        )
+        code = CodeGenerator().generate_decision_code(node)
+        assert "if " in code
+        assert "else:" in code
+
+    def test_generate_decision_multi_branch(self):
+        """Generate if/elif/else from multi-branch decision"""
+        node = DecisionNode(
+            id="check",
+            label="Check Status",
+            field="status",
+            branches={
+                "approved": "process",
+                "rejected": "reject",
+                "pending": "wait"
+            },
+            default="error"
+        )
+        code = CodeGenerator().generate_decision_code(node)
+        assert "elif " in code
+
+    def test_generate_edge_label_yes(self):
+        """Generate condition from 'yes' edge label"""
+        condition = CodeGenerator().edge_label_to_condition("yes")
+        assert "valid" in condition or "True" in condition
+
+    def test_generate_edge_label_no(self):
+        """Generate else from 'no' edge label"""
+        condition = CodeGenerator().edge_label_to_condition("no")
+        assert condition is None or condition == "else"
+
+    def test_generate_edge_label_field_value(self):
+        """Generate condition from field=value edge label"""
+        condition = CodeGenerator().edge_label_to_condition("status=approved")
+        assert 'result.get("status") == "approved"' in condition
+
+    def test_generate_edge_label_field_only(self):
+        """Generate condition from field-only edge label"""
+        condition = CodeGenerator().edge_label_to_condition("valid")
+        assert 'result.get("valid")' in condition
+
+
+class TestCodeGeneratorParallel:
+    """Test generation of parallel execution blocks"""
+
+    def test_generate_parallel_block(self):
+        """Generate parallel step execution"""
+        subgraph = Subgraph(
+            id="parallel_tasks",
+            title="parallel",
+            nodes=[
+                StepNode(id="task1", label="Task 1"),
+                StepNode(id="task2", label="Task 2"),
+                StepNode(id="task3", label="Task 3"),
+            ]
+        )
+        code = CodeGenerator().generate_parallel_block(subgraph)
+        assert "context.step(task1(" in code
+        assert "context.step(task2(" in code
+        assert "context.step(task3(" in code
+
+    def test_generate_parallel_result_collection(self):
+        """Generate collection of parallel results"""
+        subgraph = Subgraph(id="parallel", title="parallel", nodes=[...])
+        code = CodeGenerator().generate_parallel_block(subgraph)
+        # Results should be collected into a list or dict
+
+
+class TestCodeGeneratorErrorHandling:
+    """Test generation of error handling code"""
+
+    def test_generate_try_block(self):
+        """Generate try/except from try subgraph"""
+        subgraph = Subgraph(
+            id="try_block",
+            title="try",
+            nodes=[StepNode(id="risky", label="Risky Operation")]
+        )
+        code = CodeGenerator().generate_try_block(subgraph)
+        assert "try:" in code
+
+    def test_generate_except_generic(self):
+        """Generate generic except clause"""
+        node = StepNode(id="risky", label="Risky", on_error="handler")
+        code = CodeGenerator().generate_error_handling(node)
+        assert "except Exception" in code
+
+    def test_generate_except_typed(self):
+        """Generate typed except clause"""
+        node = StepNode(
+            id="risky",
+            label="Risky",
+            on_error_types={"ValueError": "value_handler"}
+        )
+        code = CodeGenerator().generate_error_handling(node)
+        assert "except ValueError" in code
+
+    def test_generate_transaction_rollback(self):
+        """Generate transaction with rollback handler"""
+        subgraph = Subgraph(
+            id="tx",
+            title="transaction",
+            nodes=[...],
+            on_rollback="rollback_handler"
+        )
+        code = CodeGenerator().generate_transaction_block(subgraph)
+        # Verify rollback logic is generated
+
+
+class TestCodeGeneratorLoop:
+    """Test generation of loop constructs"""
+
+    def test_generate_foreach_loop(self):
+        """Generate for loop from foreach node"""
+        node = LoopNode(
+            id="process_items",
+            loop_type="foreach",
+            value="items"
+        )
+        code = CodeGenerator().generate_loop_code(node)
+        assert "for item in" in code
+        assert "items" in code
+
+    def test_generate_while_loop(self):
+        """Generate while loop from while node"""
+        node = LoopNode(
+            id="process",
+            loop_type="while",
+            value="has_more"
+        )
+        code = CodeGenerator().generate_loop_code(node)
+        assert "while " in code
+
+    def test_generate_retry_loop(self):
+        """Generate retry loop from retry node"""
+        node = LoopNode(id="retry_block", loop_type="retry", value="3")
+        code = CodeGenerator().generate_loop_code(node)
+        # Verify retry logic with count
+
+
+class TestCodeGeneratorInvoke:
+    """Test generation of nested workflow invocation"""
+
+    def test_generate_invoke_handler(self):
+        """Generate invocation of nested handler"""
+        node = InvokeNode(id="sub", handler="other_handler")
+        code = CodeGenerator().generate_invoke_code(node)
+        assert "other_handler(" in code
+```
+
+---
+
+### 5. Cross-Format Equivalence Tests
+
+```python
+# tests/test_cross_format.py
+
+class TestCrossFormatEquivalence:
+    """Verify same workflow produces identical output across formats"""
+
+    @pytest.fixture
+    def simple_linear_mermaid(self):
+        return """
+        flowchart TD
+            Start[Receive] --> Process[Process] --> End[Complete]
+        """
+
+    @pytest.fixture
+    def simple_linear_yaml(self):
+        return """
+        workflow:
+          name: simple-linear
+        steps:
+          - id: start
+            type: step
+            label: Receive
+            next: process
+          - id: process
+            type: step
+            label: Process
+            next: end
+          - id: end
+            type: step
+            label: Complete
+            terminal: true
+        """
+
+    @pytest.fixture
+    def simple_linear_asl(self):
+        return json.dumps({
+            "StartAt": "Start",
+            "States": {
+                "Start": {"Type": "Task", "Resource": "...", "Next": "Process"},
+                "Process": {"Type": "Task", "Resource": "...", "Next": "End"},
+                "End": {"Type": "Succeed"}
+            }
+        })
+
+    def test_simple_linear_equivalence(
+        self, simple_linear_mermaid, simple_linear_yaml, simple_linear_asl
+    ):
+        """Simple linear workflow produces same output from all formats"""
+        mermaid_code = convert(simple_linear_mermaid, format="mermaid")
+        yaml_code = convert(simple_linear_yaml, format="yaml")
+        asl_code = convert(simple_linear_asl, format="asl")
+
+        # Normalize code (remove whitespace differences, comments)
+        assert normalize(mermaid_code) == normalize(yaml_code)
+        assert normalize(yaml_code) == normalize(asl_code)
+
+    def test_decision_branch_equivalence(self):
+        """Decision branching produces same output"""
+        mermaid = """
+        flowchart TD
+            Check{Valid?} -->|yes| Accept[Accept]
+            Check -->|no| Reject[Reject]
+        """
+        yaml = """
+        workflow:
+          name: decision
+        steps:
+          - id: check
+            type: decision
+            field: valid
+            branches:
+              "true": accept
+              "false": reject
+          - id: accept
+            type: step
+            label: Accept
+            terminal: true
+          - id: reject
+            type: step
+            label: Reject
+            terminal: true
+        """
+        assert normalize(convert(mermaid)) == normalize(convert(yaml, format="yaml"))
+
+    def test_wait_pattern_equivalence(self):
+        """Wait pattern produces same output"""
+        mermaid = "flowchart TD\n    A[Step] --> W([wait:30s]) --> B[Next]"
+        yaml = """
+        workflow:
+          name: wait
+        steps:
+          - id: a
+            type: step
+            next: w
+          - id: w
+            type: wait
+            duration: 30s
+            next: b
+          - id: b
+            type: step
+            terminal: true
+        """
+        # Compare generated wait code
+
+    def test_callback_pattern_equivalence(self):
+        """Callback pattern produces same output"""
+        mermaid = """
+        flowchart TD
+            S[Send] --> C((callback:approval timeout=10m))
+            C -->|approved| P[Process]
+            C -->|rejected| R[Reject]
+        """
+        yaml = """
+        workflow:
+          name: callback
+        steps:
+          - id: s
+            type: step
+            next: c
+          - id: c
+            type: callback
+            name: approval
+            timeout: 10m
+            on_success: p
+            on_reject: r
+          - id: p
+            type: step
+            terminal: true
+          - id: r
+            type: step
+            terminal: true
+        """
+
+    def test_parallel_pattern_equivalence(self):
+        """Parallel pattern produces same output"""
+        mermaid = """
+        flowchart TD
+            subgraph parallel [parallel]
+                A[Task1]
+                B[Task2]
+            end
+            parallel --> Done[Complete]
+        """
+        yaml = """
+        workflow:
+          name: parallel
+        steps:
+          - id: parallel
+            type: parallel
+            steps: [a, b]
+            join: all
+            next: done
+          - id: a
+            type: step
+            label: Task1
+          - id: b
+            type: step
+            label: Task2
+          - id: done
+            type: step
+            terminal: true
+        """
+```
+
+---
+
+### 6. Integration Tests
+
+```python
+# tests/test_integration.py
+
+class TestEndToEndConversion:
+    """End-to-end conversion tests"""
+
+    def test_convert_mermaid_file(self, tmp_path):
+        """Convert Mermaid file to Python"""
+        input_file = tmp_path / "workflow.mmd"
+        input_file.write_text("""
+        flowchart TD
+            Start[Begin] --> Process[Process] --> End[Done]
+        """)
+
+        output_file = tmp_path / "workflow.py"
+        result = convert_file(input_file, output_file)
+
+        assert output_file.exists()
+        assert "@durable_execution" in output_file.read_text()
+
+    def test_convert_yaml_file(self, tmp_path):
+        """Convert YAML file to Python"""
+        input_file = tmp_path / "workflow.yaml"
+        input_file.write_text("""
+        workflow:
+          name: test
+        steps:
+          - id: start
+            type: step
+            terminal: true
+        """)
+
+        output_file = tmp_path / "workflow.py"
+        result = convert_file(input_file, output_file)
+
+        assert output_file.exists()
+
+    def test_convert_asl_file(self, tmp_path):
+        """Convert ASL file to Python"""
+        input_file = tmp_path / "workflow.asl.json"
+        input_file.write_text(json.dumps({
+            "StartAt": "Start",
+            "States": {"Start": {"Type": "Succeed"}}
+        }))
+
+        output_file = tmp_path / "workflow.py"
+        result = convert_file(input_file, output_file)
+
+        assert output_file.exists()
+
+
+class TestGeneratedCodeValidity:
+    """Verify generated code is valid Python"""
+
+    def test_generated_code_parses(self):
+        """Generated code can be parsed by ast module"""
+        workflow = create_complex_workflow()
+        code = CodeGenerator().generate(workflow)
+
+        # Should not raise SyntaxError
+        ast.parse(code)
+
+    def test_generated_code_compiles(self):
+        """Generated code can be compiled"""
+        workflow = create_complex_workflow()
+        code = CodeGenerator().generate(workflow)
+
+        # Should not raise exception
+        compile(code, "<generated>", "exec")
+
+    def test_generated_code_imports(self, tmp_path):
+        """Generated code can be imported (mocked SDK)"""
+        workflow = create_complex_workflow()
+        code = CodeGenerator().generate(workflow)
+
+        # Write to temp file
+        module_file = tmp_path / "generated_workflow.py"
+        module_file.write_text(code)
+
+        # Mock the SDK imports and try to import
+        with mock_durable_sdk():
+            import_module_from_path(module_file)
+
+    def test_generated_code_structure(self):
+        """Generated code has expected structure"""
+        workflow = Workflow(nodes=[
+            StepNode(id="a", label="A"),
+            StepNode(id="b", label="B"),
+        ])
+        code = CodeGenerator().generate(workflow)
+
+        # Verify structure
+        assert code.index("@durable_step") < code.index("@durable_execution")
+        assert "def lambda_handler" in code
+        assert "return" in code
+
+
+class TestComplexWorkflowConversion:
+    """Test conversion of complex real-world workflows"""
+
+    def test_order_processing_workflow(self):
+        """Complete order processing workflow"""
+        mermaid = """
+        flowchart TD
+            Start[Receive Order]
+            Validate{Validate Order}
+            Start --> Validate
+            Validate -->|valid| Process[Process Payment retry=3]
+            Validate -->|invalid| Reject[Reject Order]
+            Process --> Wait([wait:5s])
+            Wait --> Ship[Ship Order]
+            Ship --> End[Complete]
+            Reject --> End
+        """
+        code = convert(mermaid, format="mermaid")
+
+        # Verify all steps present
+        assert "receive_order" in code
+        assert "validate_order" in code or "validate" in code
+        assert "process_payment" in code
+        assert "ship_order" in code
+        assert "reject_order" in code
+
+        # Verify retry configuration
+        assert "retry_count=3" in code
+
+        # Verify wait
+        assert "Duration.from_seconds(5)" in code
+
+        # Verify decision logic
+        assert "if " in code
+
+    def test_callback_approval_workflow(self):
+        """Workflow with external callback approval"""
+        mermaid = """
+        flowchart TD
+            Start[Submit]
+            Start --> Send[Send for Approval]
+            Send --> Wait((callback:approval timeout=10m heartbeat=60s))
+            Wait -->|approved| Process[Process]
+            Wait -->|rejected| Deny[Deny]
+            Wait -->|timeout| Timeout[Timeout Handler]
+            Process --> End[Complete]
+            Deny --> End
+            Timeout --> End
+        """
+        code = convert(mermaid, format="mermaid")
+
+        # Verify callback creation
+        assert "create_callback" in code
+        assert '"approval"' in code
+        assert "Duration.from_minutes(10)" in code
+        assert "Duration.from_seconds(60)" in code
+
+        # Verify timeout handling
+        assert "TimeoutError" in code
+
+    def test_parallel_with_error_handling(self):
+        """Workflow with parallel execution and error handling"""
+        mermaid = """
+        flowchart TD
+            Init[Initialize]
+            Init --> Fork
+            subgraph parallel [parallel]
+                A[Task 1]
+                B[Task 2]
+            end
+            Fork --> parallel
+            parallel --> Join{All OK?}
+            Join -->|yes| Done[Complete]
+            Join -->|no| Fail[Handle Failure]
+            A -.->|error| ErrA[Handle A Error]
+            B -.->|error| ErrB[Handle B Error]
+            ErrA --> Fail
+            ErrB --> Fail
+            Done --> End
+            Fail --> End
+        """
+        code = convert(mermaid, format="mermaid")
+
+        # Verify parallel execution
+        assert "task_1" in code or "task1" in code
+        assert "task_2" in code or "task2" in code
+
+        # Verify error handling
+        assert "except " in code or "try:" in code
+```
+
+---
+
+### 7. AWS Deployment Tests
+
+These tests require actual AWS deployment. Run with `--run-aws` flag.
+
+```python
+# tests/test_aws_deployment.py
+
+import boto3
+import pytest
+
+# Configuration for AWS testing
+AWS_PROFILE = "adfs"
+AWS_REGION = "us-east-2"
+
+@pytest.fixture(scope="module")
+def aws_session():
+    """Create boto3 session with adfs profile"""
+    return boto3.Session(profile_name=AWS_PROFILE, region_name=AWS_REGION)
+
+@pytest.fixture(scope="module")
+def lambda_client(aws_session):
+    """Get Lambda client"""
+    return aws_session.client("lambda")
+
+@pytest.mark.aws
+class TestAWSDeployment:
+    """Test generated code deploys and runs on AWS Lambda"""
+
+    def test_simple_workflow_deployment(self, lambda_client, tmp_path):
+        """Deploy simple workflow and verify execution"""
+        # Generate code
+        mermaid = """
+        flowchart TD
+            Start[Process Input] --> End[Return Result]
+        """
+        code = convert(mermaid, format="mermaid")
+
+        # Package and deploy
+        function_name = f"test-durable-{uuid.uuid4().hex[:8]}"
+        deploy_lambda(lambda_client, function_name, code, tmp_path)
+
+        try:
+            # Invoke function
+            response = lambda_client.invoke(
+                FunctionName=function_name,
+                Payload=json.dumps({"test": "data"})
+            )
+            result = json.loads(response["Payload"].read())
+
+            assert response["StatusCode"] == 200
+            assert result["statusCode"] == 200
+
+        finally:
+            # Cleanup
+            lambda_client.delete_function(FunctionName=function_name)
+
+    def test_wait_operation_deployment(self, lambda_client, tmp_path):
+        """Deploy workflow with wait and verify pause"""
+        mermaid = """
+        flowchart TD
+            A[Start] --> W([wait:2s]) --> B[End]
+        """
+        code = convert(mermaid, format="mermaid")
+
+        function_name = f"test-wait-{uuid.uuid4().hex[:8]}"
+        deploy_lambda(lambda_client, function_name, code, tmp_path)
+
+        try:
+            start_time = time.time()
+            response = lambda_client.invoke(
+                FunctionName=function_name,
+                Payload=json.dumps({})
+            )
+            elapsed = time.time() - start_time
+
+            # Should take at least 2 seconds due to wait
+            assert elapsed >= 2.0
+            assert response["StatusCode"] == 200
+
+        finally:
+            lambda_client.delete_function(FunctionName=function_name)
+
+    def test_callback_operation_deployment(self, lambda_client, tmp_path):
+        """Deploy workflow with callback and test callback mechanism"""
+        mermaid = """
+        flowchart TD
+            S[Start] --> C((callback:test_callback timeout=30s))
+            C -->|success| E[End]
+            C -->|timeout| T[Timeout]
+        """
+        code = convert(mermaid, format="mermaid")
+
+        function_name = f"test-callback-{uuid.uuid4().hex[:8]}"
+        deploy_lambda(lambda_client, function_name, code, tmp_path)
+
+        try:
+            # Start execution asynchronously
+            response = lambda_client.invoke(
+                FunctionName=function_name,
+                InvocationType="Event",  # Async
+                Payload=json.dumps({})
+            )
+
+            # Get callback ID and send callback response
+            # (This tests the full callback flow)
+            # Note: Requires additional setup for callback endpoint
+
+        finally:
+            lambda_client.delete_function(FunctionName=function_name)
+
+    def test_retry_configuration_deployment(self, lambda_client, tmp_path):
+        """Deploy workflow with retry and verify retry behavior"""
+        mermaid = """
+        flowchart TD
+            A[Failing Step retry=3] --> B[Success]
+        """
+        code = convert(mermaid, format="mermaid")
+
+        function_name = f"test-retry-{uuid.uuid4().hex[:8]}"
+        # Modify generated step to fail first 2 times
+        code = inject_failure_logic(code, fail_count=2)
+
+        deploy_lambda(lambda_client, function_name, code, tmp_path)
+
+        try:
+            response = lambda_client.invoke(
+                FunctionName=function_name,
+                Payload=json.dumps({})
+            )
+            result = json.loads(response["Payload"].read())
+
+            # Should succeed after retries
+            assert result["statusCode"] == 200
+            # Verify retries occurred (check logs or result)
+
+        finally:
+            lambda_client.delete_function(FunctionName=function_name)
+
+    def test_decision_branch_deployment(self, lambda_client, tmp_path):
+        """Deploy workflow with decision and test both branches"""
+        mermaid = """
+        flowchart TD
+            Check{Is Valid?} -->|yes| Accept[Accept]
+            Check -->|no| Reject[Reject]
+        """
+        code = convert(mermaid, format="mermaid")
+
+        function_name = f"test-decision-{uuid.uuid4().hex[:8]}"
+        deploy_lambda(lambda_client, function_name, code, tmp_path)
+
+        try:
+            # Test "yes" branch
+            response = lambda_client.invoke(
+                FunctionName=function_name,
+                Payload=json.dumps({"valid": True})
+            )
+            result = json.loads(response["Payload"].read())
+            assert "accept" in str(result).lower()
+
+            # Test "no" branch
+            response = lambda_client.invoke(
+                FunctionName=function_name,
+                Payload=json.dumps({"valid": False})
+            )
+            result = json.loads(response["Payload"].read())
+            assert "reject" in str(result).lower()
+
+        finally:
+            lambda_client.delete_function(FunctionName=function_name)
+
+    def test_parallel_execution_deployment(self, lambda_client, tmp_path):
+        """Deploy workflow with parallel execution"""
+        mermaid = """
+        flowchart TD
+            subgraph parallel [parallel]
+                A[Task A]
+                B[Task B]
+            end
+            parallel --> Done[Complete]
+        """
+        code = convert(mermaid, format="mermaid")
+
+        function_name = f"test-parallel-{uuid.uuid4().hex[:8]}"
+        deploy_lambda(lambda_client, function_name, code, tmp_path)
+
+        try:
+            response = lambda_client.invoke(
+                FunctionName=function_name,
+                Payload=json.dumps({})
+            )
+            result = json.loads(response["Payload"].read())
+
+            # Verify both parallel tasks completed
+            assert response["StatusCode"] == 200
+
+        finally:
+            lambda_client.delete_function(FunctionName=function_name)
+
+    def test_error_handling_deployment(self, lambda_client, tmp_path):
+        """Deploy workflow with error handling"""
+        mermaid = """
+        flowchart TD
+            subgraph try_block [try]
+                A[Risky Operation]
+            end
+            A -.->|error| E[Handle Error]
+            A --> S[Success]
+        """
+        code = convert(mermaid, format="mermaid")
+        code = inject_failure_logic(code, step="risky_operation", always_fail=True)
+
+        function_name = f"test-error-{uuid.uuid4().hex[:8]}"
+        deploy_lambda(lambda_client, function_name, code, tmp_path)
+
+        try:
+            response = lambda_client.invoke(
+                FunctionName=function_name,
+                Payload=json.dumps({})
+            )
+            result = json.loads(response["Payload"].read())
+
+            # Should hit error handler, not fail completely
+            assert response["StatusCode"] == 200
+            assert "error" in str(result).lower()
+
+        finally:
+            lambda_client.delete_function(FunctionName=function_name)
+
+    def test_durable_execution_replay(self, lambda_client, tmp_path):
+        """Test durable execution survives Lambda timeout/restart"""
+        mermaid = """
+        flowchart TD
+            A[Step 1] --> W([wait:5s]) --> B[Step 2] --> C[Step 3]
+        """
+        code = convert(mermaid, format="mermaid")
+
+        function_name = f"test-replay-{uuid.uuid4().hex[:8]}"
+        # Deploy with 3 second timeout (less than total execution)
+        deploy_lambda(
+            lambda_client,
+            function_name,
+            code,
+            tmp_path,
+            timeout=3
+        )
+
+        try:
+            # Execute - should timeout but durable execution continues
+            response = lambda_client.invoke(
+                FunctionName=function_name,
+                Payload=json.dumps({})
+            )
+
+            # Wait for completion via durable execution replay
+            time.sleep(10)
+
+            # Verify final state (check DynamoDB or CloudWatch)
+            # Durable execution should have completed all steps
+
+        finally:
+            lambda_client.delete_function(FunctionName=function_name)
+
+
+def deploy_lambda(lambda_client, function_name, code, tmp_path, timeout=30):
+    """Helper to package and deploy Lambda function"""
+    import zipfile
+
+    # Create deployment package
+    zip_path = tmp_path / "deployment.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("lambda_function.py", code)
+        # Add SDK dependency (would be a layer in production)
+
+    # Create function
+    with open(zip_path, "rb") as f:
+        lambda_client.create_function(
+            FunctionName=function_name,
+            Runtime="python3.11",
+            Handler="lambda_function.lambda_handler",
+            Role="arn:aws:iam::ACCOUNT:role/lambda-execution-role",
+            Code={"ZipFile": f.read()},
+            Timeout=timeout,
+            # Add durable execution layer
+        )
+
+    # Wait for function to be active
+    waiter = lambda_client.get_waiter("function_active")
+    waiter.wait(FunctionName=function_name)
+```
+
+---
+
+### 8. CLI Tests
+
+```python
+# tests/test_cli.py
+
+from click.testing import CliRunner
+from durable_lambda.cli import main
+
+class TestCLI:
+    """Test command-line interface"""
+
+    @pytest.fixture
+    def runner(self):
+        return CliRunner()
+
+    def test_convert_mermaid_stdout(self, runner, tmp_path):
+        """Convert Mermaid file to stdout"""
+        input_file = tmp_path / "workflow.mmd"
+        input_file.write_text("flowchart TD\n    A[Step] --> B[Done]")
+
+        result = runner.invoke(main, ["convert", str(input_file)])
+
+        assert result.exit_code == 0
+        assert "@durable_execution" in result.output
+
+    def test_convert_mermaid_to_file(self, runner, tmp_path):
+        """Convert Mermaid file to output file"""
+        input_file = tmp_path / "workflow.mmd"
+        input_file.write_text("flowchart TD\n    A[Step]")
+        output_file = tmp_path / "output.py"
+
+        result = runner.invoke(
+            main,
+            ["convert", str(input_file), "-o", str(output_file)]
+        )
+
+        assert result.exit_code == 0
+        assert output_file.exists()
+
+    def test_convert_yaml_auto_detect(self, runner, tmp_path):
+        """Auto-detect YAML format from extension"""
+        input_file = tmp_path / "workflow.yaml"
+        input_file.write_text("workflow:\n  name: test\nsteps: []")
+
+        result = runner.invoke(main, ["convert", str(input_file)])
+
+        assert result.exit_code == 0
+
+    def test_convert_explicit_format(self, runner, tmp_path):
+        """Explicitly specify input format"""
+        input_file = tmp_path / "workflow.txt"
+        input_file.write_text("flowchart TD\n    A[Step]")
+
+        result = runner.invoke(
+            main,
+            ["convert", str(input_file), "--format", "mermaid"]
+        )
+
+        assert result.exit_code == 0
+
+    def test_convert_custom_handler_name(self, runner, tmp_path):
+        """Use custom handler function name"""
+        input_file = tmp_path / "workflow.mmd"
+        input_file.write_text("flowchart TD\n    A[Step]")
+
+        result = runner.invoke(
+            main,
+            ["convert", str(input_file), "--handler-name", "my_handler"]
+        )
+
+        assert result.exit_code == 0
+        assert "def my_handler(" in result.output
+
+    def test_validate_command(self, runner, tmp_path):
+        """Validate workflow without generating"""
+        input_file = tmp_path / "workflow.mmd"
+        input_file.write_text("flowchart TD\n    A[Step] --> B[Done]")
+
+        result = runner.invoke(main, ["validate", str(input_file)])
+
+        assert result.exit_code == 0
+        assert "valid" in result.output.lower()
+
+    def test_validate_invalid_workflow(self, runner, tmp_path):
+        """Validate catches invalid workflow"""
+        input_file = tmp_path / "workflow.mmd"
+        input_file.write_text("flowchart TD\n    invalid syntax [[[")
+
+        result = runner.invoke(main, ["validate", str(input_file)])
+
+        assert result.exit_code != 0
+        assert "error" in result.output.lower()
+
+    def test_dry_run(self, runner, tmp_path):
+        """Dry run shows output without writing"""
+        input_file = tmp_path / "workflow.mmd"
+        input_file.write_text("flowchart TD\n    A[Step]")
+        output_file = tmp_path / "output.py"
+
+        result = runner.invoke(
+            main,
+            ["convert", str(input_file), "-o", str(output_file), "--dry-run"]
+        )
+
+        assert result.exit_code == 0
+        assert not output_file.exists()
+        assert "@durable_execution" in result.output
+
+    def test_verbose_output(self, runner, tmp_path):
+        """Verbose mode shows additional info"""
+        input_file = tmp_path / "workflow.mmd"
+        input_file.write_text("flowchart TD\n    A[Step] --> B[Done]")
+
+        result = runner.invoke(
+            main,
+            ["convert", str(input_file), "--verbose"]
+        )
+
+        assert result.exit_code == 0
+        # Verbose output includes parsing info
+        assert "parsing" in result.output.lower() or "nodes" in result.output.lower()
+
+    def test_include_tests_flag(self, runner, tmp_path):
+        """Generate test stubs with --include-tests"""
+        input_file = tmp_path / "workflow.mmd"
+        input_file.write_text("flowchart TD\n    A[Step]")
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+
+        result = runner.invoke(
+            main,
+            ["convert", str(input_file), "-o", str(output_dir / "workflow.py"), "--include-tests"]
+        )
+
+        assert result.exit_code == 0
+        # Test file should be generated
+        assert (output_dir / "test_workflow.py").exists() or "pytest" in result.output
+
+    def test_file_not_found(self, runner):
+        """Error when input file doesn't exist"""
+        result = runner.invoke(main, ["convert", "nonexistent.mmd"])
+
+        assert result.exit_code != 0
+        assert "not found" in result.output.lower() or "error" in result.output.lower()
+
+    def test_unknown_format(self, runner, tmp_path):
+        """Error on unknown file format"""
+        input_file = tmp_path / "workflow.xyz"
+        input_file.write_text("some content")
+
+        result = runner.invoke(main, ["convert", str(input_file)])
+
+        assert result.exit_code != 0
+        assert "format" in result.output.lower()
+```
+
+---
+
+### 9. Test Fixtures
+
+#### 9.1 Mermaid Fixtures
+
+```
+tests/fixtures/mermaid/
+├── simple_linear.mmd           # A --> B --> C
+├── single_decision.mmd         # A --> D{?} -->|yes| B -->|no| C
+├── multi_decision.mmd          # Decision with 3+ branches
+├── wait_seconds.mmd            # ([wait:30s])
+├── wait_minutes.mmd            # ([wait:5m])
+├── wait_hours.mmd              # ([wait:2h])
+├── callback_basic.mmd          # ((callback:name))
+├── callback_timeout.mmd        # ((callback:name timeout=10m))
+├── callback_heartbeat.mmd      # ((callback:name timeout=10m heartbeat=60s))
+├── callback_outcomes.mmd       # Callback with approved/rejected/timeout edges
+├── step_retry.mmd              # [Step retry=3]
+├── step_backoff.mmd            # [Step retry=3 backoff=exp]
+├── step_timeout.mmd            # [Step timeout=30s]
+├── parallel_basic.mmd          # subgraph parallel [...] end
+├── parallel_nested.mmd         # Parallel inside try
+├── try_catch.mmd               # subgraph try [...] end + -.-> error
+├── try_typed_error.mmd         # -.->|ValueError| handler
+├── transaction.mmd             # subgraph transaction [...] end
+├── loop_foreach.mmd            # {{foreach:items}}
+├── loop_while.mmd              # {{while:condition}}
+├── loop_retry.mmd              # {{retry:3}}
+├── invoke_nested.mmd           # [[invoke:handler]]
+├── complex_order.mmd           # Full order processing workflow
+├── complex_approval.mmd        # Full approval workflow with callback
+└── complex_parallel_error.mmd  # Parallel with error handling
+```
+
+#### 9.2 YAML Fixtures
+
+```
+tests/fixtures/yaml/
+├── simple_linear.yaml
+├── single_decision.yaml
+├── multi_decision.yaml
+├── wait_all_durations.yaml
+├── callback_basic.yaml
+├── callback_full_config.yaml
+├── step_retry_backoff.yaml
+├── parallel_basic.yaml
+├── parallel_join_any.yaml
+├── loop_foreach.yaml
+├── loop_while.yaml
+├── transaction_rollback.yaml
+├── error_handling_typed.yaml
+├── invoke_nested.yaml
+├── complex_order.yaml
+└── complex_approval.yaml
+```
+
+#### 9.3 ASL Fixtures
+
+```
+tests/fixtures/asl/
+├── simple_linear.asl.json
+├── choice_boolean.asl.json
+├── choice_numeric.asl.json
+├── choice_string.asl.json
+├── choice_compound.asl.json      # And/Or/Not
+├── wait_seconds.asl.json
+├── wait_timestamp.asl.json
+├── task_retry.asl.json
+├── task_catch.asl.json
+├── parallel_basic.asl.json
+├── parallel_branches.asl.json
+├── map_basic.asl.json
+├── pass_state.asl.json
+├── succeed_fail.asl.json
+└── complex_workflow.asl.json
+```
+
+#### 9.4 Expected Output Fixtures
+
+```
+tests/fixtures/expected/
+├── simple_linear.py
+├── single_decision.py
+├── wait_pattern.py
+├── callback_pattern.py
+├── callback_full.py
+├── step_retry.py
+├── parallel_block.py
+├── try_catch.py
+├── transaction.py
+├── loop_foreach.py
+├── complex_order.py
+└── complex_approval.py
+```
+
+---
+
+### Test Coverage Requirements
+
+| Component | Minimum Coverage |
+|-----------|------------------|
+| Mermaid Parser | 95% |
+| YAML Parser | 95% |
+| ASL Parser | 90% |
+| Code Generator | 95% |
+| CLI | 90% |
+| Graph Analyzer | 90% |
+| Label Parser | 100% |
+| **Overall** | **92%** |
+
+### Running Tests
+
+```bash
+# Run all unit tests
+pytest tests/ -v
+
+# Run with coverage
+pytest tests/ --cov=durable_lambda --cov-report=html
+
+# Run only parser tests
+pytest tests/parsers/ -v
+
+# Run only generator tests
+pytest tests/test_generator.py -v
+
+# Run AWS deployment tests (requires credentials)
+AWS_PROFILE=adfs AWS_REGION=us-east-2 pytest tests/test_aws_deployment.py -v --run-aws
+
+# Run cross-format equivalence tests
+pytest tests/test_cross_format.py -v
+
+# Run CLI tests
+pytest tests/test_cli.py -v
+```
 
 ---
 
