@@ -1,0 +1,45 @@
+%% Order Approval Tutorial Workflow
+%% Demonstrates: waits (seconds, minutes), callbacks, decisions, error handling
+%%
+%% This tutorial workflow simulates an order approval process:
+%% 1. Receive and validate the order
+%% 2. Wait briefly for initial processing (demonstrates wait:10s)
+%% 3. Check if order requires approval based on amount
+%% 4. For high-value orders: wait for external approval callback
+%% 5. Wait for payment processing (demonstrates wait:30s)
+%% 6. Complete the order
+
+flowchart TD
+    Start[Receive Order] --> Validate[Validate Order]
+
+    Validate -.->|ValidationError| HandleValidation[Handle Validation Error]
+    HandleValidation --> Failed[Order Failed]
+    Failed --> End[Complete]
+
+    Validate --> InitialWait([wait:10s])
+
+    InitialWait --> CheckAmount{Amount > $100?}
+
+    CheckAmount -->|yes| RequestApproval[Request Approval]
+    CheckAmount -->|no| AutoApprove[Auto Approve]
+
+    RequestApproval --> WaitApproval((callback:order_approval timeout=2m))
+
+    WaitApproval -->|approved| ProcessPayment[Process Payment retry=2]
+    WaitApproval -->|rejected| Rejected[Order Rejected]
+    WaitApproval -->|timeout| Escalate[Escalate Order]
+
+    AutoApprove --> ProcessPayment
+
+    Rejected --> End
+    Escalate --> End
+
+    ProcessPayment -.->|PaymentError| HandlePayment[Handle Payment Error]
+    HandlePayment --> Failed
+
+    ProcessPayment --> PaymentWait([wait:30s])
+
+    PaymentWait --> Ship[Ship Order]
+    Ship --> FinalWait([wait:5s])
+    FinalWait --> Success[Order Complete]
+    Success --> End

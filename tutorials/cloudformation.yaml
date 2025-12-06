@@ -1,0 +1,158 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Durable Lambda Tutorial - Order Approval Workflow
+  Demonstrates wait operations, callbacks, and error handling
+
+Parameters:
+  ApprovalThreshold:
+    Type: Number
+    Default: 100
+    Description: Order amount threshold requiring manual approval
+
+Resources:
+  # IAM Role for Lambda Functions
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'durable-lambda-tutorial-role-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: LambdaInvokePolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource: '*'
+
+  # Approval Callback Lambda Function
+  ApprovalCallbackFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: durable-lambda-tutorial-approval-callback
+      Description: Simulates external approval system for callback demonstration
+      Runtime: python3.11
+      Handler: approval_callback.approval_callback_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 30
+      MemorySize: 128
+      Environment:
+        Variables:
+          AUTO_APPROVE_THRESHOLD: '500'
+      Code:
+        ZipFile: |
+          # Placeholder - will be replaced by deployment script
+          def approval_callback_handler(event, context):
+              return {"statusCode": 200, "body": "Deploy the actual code"}
+
+  # Order Workflow Lambda Function
+  OrderWorkflowFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: ApprovalCallbackFunction
+    Properties:
+      FunctionName: durable-lambda-tutorial-order-workflow
+      Description: Order approval workflow demonstrating Durable Lambda SDK features
+      Runtime: python3.11
+      Handler: order_workflow.order_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 300
+      MemorySize: 256
+      Environment:
+        Variables:
+          APPROVAL_THRESHOLD: !Ref ApprovalThreshold
+          CALLBACK_LAMBDA_ARN: !GetAtt ApprovalCallbackFunction.Arn
+      Code:
+        ZipFile: |
+          # Placeholder - will be replaced by deployment script
+          def order_handler(event, context):
+              return {"statusCode": 200, "body": "Deploy the actual code"}
+
+  # CloudWatch Log Groups
+  OrderWorkflowLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/durable-lambda-tutorial-order-workflow
+      RetentionInDays: 7
+
+  ApprovalCallbackLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/durable-lambda-tutorial-approval-callback
+      RetentionInDays: 7
+
+  # API Gateway for Callback
+  ApprovalApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: durable-lambda-tutorial-approval-api
+      Description: API for order approval callbacks
+      ProtocolType: HTTP
+
+  ApprovalApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    DependsOn: ApprovalCallbackFunction
+    Properties:
+      ApiId: !Ref ApprovalApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ApprovalCallbackFunction.Arn
+      PayloadFormatVersion: '2.0'
+
+  ApprovalApiRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApprovalApi
+      RouteKey: 'POST /approve'
+      Target: !Sub 'integrations/${ApprovalApiIntegration}'
+
+  ApprovalApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref ApprovalApi
+      StageName: '$default'
+      AutoDeploy: true
+
+  ApprovalApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApprovalCallbackFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApprovalApi}/*'
+
+Outputs:
+  OrderWorkflowFunctionArn:
+    Description: ARN of the Order Workflow Lambda function
+    Value: !GetAtt OrderWorkflowFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-OrderWorkflowArn'
+
+  OrderWorkflowFunctionName:
+    Description: Name of the Order Workflow Lambda function
+    Value: !Ref OrderWorkflowFunction
+
+  ApprovalCallbackFunctionArn:
+    Description: ARN of the Approval Callback Lambda function
+    Value: !GetAtt ApprovalCallbackFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-ApprovalCallbackArn'
+
+  ApprovalCallbackFunctionName:
+    Description: Name of the Approval Callback Lambda function
+    Value: !Ref ApprovalCallbackFunction
+
+  ApprovalApiEndpoint:
+    Description: HTTP API endpoint for approval callbacks
+    Value: !Sub 'https://${ApprovalApi}.execute-api.${AWS::Region}.amazonaws.com/approve'
+
+  ApprovalThresholdValue:
+    Description: Order amount threshold requiring manual approval
+    Value: !Ref ApprovalThreshold
