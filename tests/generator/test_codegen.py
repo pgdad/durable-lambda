@@ -36,7 +36,8 @@ class TestCodeGeneratorBasic:
     def test_generate_empty_workflow(self, generator):
         """Generate code for empty workflow."""
         workflow = Workflow(name="empty", nodes=[], edges=[])
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "import" in code
         assert "durable_lambda" in code or "aws_durable" in code
 
@@ -52,7 +53,8 @@ class TestCodeGeneratorBasic:
             )
         ]
         workflow = Workflow(name="simple", nodes=nodes, edges=[], entry_point="process")
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "def process" in code or "def process_order" in code
         assert "@durable_step" in code
 
@@ -69,7 +71,8 @@ class TestCodeGeneratorBasic:
             )
         ]
         workflow = Workflow(name="retry_test", nodes=nodes, edges=[], entry_point="risky")
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "retry" in code.lower() or "retry_count" in code.lower()
         assert "3" in code
 
@@ -86,7 +89,8 @@ class TestCodeGeneratorBasic:
             )
         ]
         workflow = Workflow(name="timeout_test", nodes=nodes, edges=[], entry_point="timed")
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "timeout" in code.lower() or "30" in code
 
 
@@ -138,7 +142,8 @@ class TestCodeGeneratorDecision:
         workflow = Workflow(
             name="decision_test", nodes=nodes, edges=edges, entry_point="check"
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "if" in code or "match" in code
         assert "status" in code or "approved" in code or "rejected" in code
 
@@ -172,7 +177,8 @@ class TestCodeGeneratorWait:
         workflow = Workflow(
             name="wait_test", nodes=nodes, edges=edges, entry_point="pause"
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "wait" in code.lower()
         assert "Duration" in code or "30" in code
 
@@ -198,7 +204,8 @@ class TestCodeGeneratorWait:
         workflow = Workflow(
             name="wait_test", nodes=nodes, edges=edges, entry_point="pause"
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "wait" in code.lower()
         assert "Duration" in code or "5" in code or "300" in code
 
@@ -233,7 +240,8 @@ class TestCodeGeneratorCallback:
         workflow = Workflow(
             name="callback_test", nodes=nodes, edges=edges, entry_point="await_approval"
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "callback" in code.lower() or "create_callback" in code
         assert "approval" in code
 
@@ -261,7 +269,8 @@ class TestCodeGeneratorCallback:
         workflow = Workflow(
             name="callback_test", nodes=nodes, edges=edges, entry_point="await_approval"
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "heartbeat" in code.lower() or "60" in code
 
 
@@ -313,7 +322,8 @@ class TestCodeGeneratorParallel:
         workflow = Workflow(
             name="parallel_test", nodes=nodes, edges=edges, entry_point="parallel_tasks"
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         # Should generate parallel execution code
         assert "task1" in code.lower() or "task_1" in code.lower()
 
@@ -356,7 +366,8 @@ class TestCodeGeneratorLoop:
         workflow = Workflow(
             name="loop_test", nodes=nodes, edges=edges, entry_point="process_items"
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "for" in code or "items" in code
 
     def test_generate_while_loop(self, generator):
@@ -389,7 +400,8 @@ class TestCodeGeneratorLoop:
         workflow = Workflow(
             name="while_test", nodes=nodes, edges=edges, entry_point="retry_loop"
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "while" in code or "has_more" in code
 
 
@@ -422,7 +434,8 @@ class TestCodeGeneratorInvoke:
         workflow = Workflow(
             name="invoke_test", nodes=nodes, edges=edges, entry_point="sub_workflow"
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "other_handler" in code
 
 
@@ -474,7 +487,8 @@ class TestCodeGeneratorTransaction:
         workflow = Workflow(
             name="tx_test", nodes=nodes, edges=edges, entry_point="transfer"
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "debit" in code.lower()
         assert "credit" in code.lower()
 
@@ -519,7 +533,8 @@ class TestCodeGeneratorEdges:
         workflow = Workflow(
             name="error_test", nodes=nodes, edges=edges, entry_point="risky"
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
         assert "try" in code or "except" in code or "error" in code.lower()
 
 
@@ -597,7 +612,8 @@ class TestCodeGeneratorCompleteWorkflow:
             entry_point="receive",
             terminal_nodes=["complete", "reject"],
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         # Check imports
         assert "from aws_durable" in code or "durable" in code
@@ -633,7 +649,8 @@ class TestCodeGeneratorCompleteWorkflow:
         workflow = Workflow(
             name="syntax_test", nodes=nodes, edges=edges, entry_point="step1"
         )
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         # This will raise SyntaxError if code is invalid
         compile(code, "<string>", "exec")

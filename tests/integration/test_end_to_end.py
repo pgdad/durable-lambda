@@ -24,7 +24,8 @@ class TestMermaidToCode:
         workflow = parser.parse(mermaid)
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         # Verify generated code structure
         assert "@durable_step" in code
@@ -49,7 +50,8 @@ class TestMermaidToCode:
         workflow = parser.parse(mermaid)
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "if" in code or "Check" in code or "valid" in code.lower()
         compile(code, "<string>", "exec")
@@ -67,7 +69,8 @@ class TestMermaidToCode:
         workflow = parser.parse(mermaid)
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "wait" in code.lower() or "Duration" in code
         compile(code, "<string>", "exec")
@@ -85,7 +88,8 @@ class TestMermaidToCode:
         workflow = parser.parse(mermaid)
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "callback" in code.lower() or "approval" in code
         compile(code, "<string>", "exec")
@@ -103,7 +107,8 @@ class TestMermaidToCode:
         workflow = parser.parse(mermaid)
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "retry" in code.lower() or "3" in code
         compile(code, "<string>", "exec")
@@ -132,7 +137,8 @@ steps:
         workflow = parser.parse(yaml_content)
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "@durable_step" in code
         assert "@durable_execution" in code
@@ -165,7 +171,8 @@ steps:
         workflow = parser.parse(yaml_content)
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "status" in code or "approved" in code or "if" in code
         compile(code, "<string>", "exec")
@@ -188,7 +195,8 @@ steps:
         workflow = parser.parse(yaml_content)
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "wait" in code.lower() or "Duration" in code
         compile(code, "<string>", "exec")
@@ -216,7 +224,8 @@ steps:
         workflow = parser.parse(yaml_content)
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "callback" in code.lower() or "approval" in code
         compile(code, "<string>", "exec")
@@ -246,7 +255,8 @@ steps:
         workflow = parser.parse(yaml_content)
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "check1" in code.lower() or "check_1" in code.lower()
         compile(code, "<string>", "exec")
@@ -274,7 +284,8 @@ steps:
         workflow = parser.parse(yaml_content)
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "for" in code or "items" in code
         compile(code, "<string>", "exec")
@@ -307,7 +318,8 @@ class TestASLToCode:
         workflow = parser.parse(json.dumps(asl))
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "@durable_step" in code
         assert "@durable_execution" in code
@@ -336,7 +348,8 @@ class TestASLToCode:
         workflow = parser.parse(json.dumps(asl))
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         compile(code, "<string>", "exec")
 
@@ -356,7 +369,8 @@ class TestASLToCode:
         workflow = parser.parse(json.dumps(asl))
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "wait" in code.lower() or "30" in code
         compile(code, "<string>", "exec")
@@ -383,7 +397,8 @@ class TestASLToCode:
         workflow = parser.parse(json.dumps(asl))
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         compile(code, "<string>", "exec")
 
@@ -410,7 +425,8 @@ class TestASLToCode:
         workflow = parser.parse(json.dumps(asl))
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "items" in code or "for" in code
         compile(code, "<string>", "exec")
@@ -435,7 +451,8 @@ class TestASLToCode:
         workflow = parser.parse(json.dumps(asl))
 
         generator = CodeGenerator()
-        code = generator.generate(workflow)
+        workflow_code, handlers_code = generator.generate(workflow)
+        code = workflow_code  # For backward compatibility with assertions
 
         assert "retry" in code.lower() or "3" in code
         compile(code, "<string>", "exec")
@@ -492,10 +509,10 @@ steps:
         # Verify all generate valid code
         generator = CodeGenerator()
 
-        code1 = generator.generate(mermaid_workflow)
-        code2 = generator.generate(yaml_workflow)
-        code3 = generator.generate(asl_workflow)
+        workflow_code1, handlers_code1 = generator.generate(mermaid_workflow)
+        workflow_code2, handlers_code2 = generator.generate(yaml_workflow)
+        workflow_code3, handlers_code3 = generator.generate(asl_workflow)
 
-        compile(code1, "<string>", "exec")
-        compile(code2, "<string>", "exec")
-        compile(code3, "<string>", "exec")
+        compile(workflow_code1, "<string>", "exec")
+        compile(workflow_code2, "<string>", "exec")
+        compile(workflow_code3, "<string>", "exec")

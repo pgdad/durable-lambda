@@ -52,12 +52,11 @@ class TestSplitModeGeneration:
         """Create a CodeGenerator instance."""
         return CodeGenerator()
 
-    def test_generate_split_mode_returns_tuple(self, generator, simple_workflow):
-        """Test that split mode returns a tuple of two strings."""
+    def test_generate_returns_tuple(self, generator, simple_workflow):
+        """Test that generate returns a tuple of two strings."""
         result = generator.generate(
             simple_workflow,
             handler_name="lambda_handler",
-            mode="split",
         )
 
         assert isinstance(result, tuple)
@@ -65,48 +64,23 @@ class TestSplitModeGeneration:
         assert isinstance(result[0], str)  # workflow.py
         assert isinstance(result[1], str)  # handlers.py
 
-    def test_generate_scaffold_mode(self, generator, simple_workflow):
-        """Test scaffold mode returns only workflow code."""
-        result = generator.generate(
+    def test_workflow_code_contains_scaffold(self, generator, simple_workflow):
+        """Test workflow code contains regeneration-safe scaffold."""
+        workflow_code, _ = generator.generate(
             simple_workflow,
             handler_name="lambda_handler",
-            mode="scaffold",
         )
 
-        assert isinstance(result, str)
-        assert "workflow.py" not in result or "REGENERATION-SAFE" in result
+        assert "REGENERATION-SAFE" in workflow_code
 
-    def test_generate_handlers_mode(self, generator, simple_workflow):
-        """Test handlers mode returns only handlers code."""
-        result = generator.generate(
+    def test_handlers_code_contains_user_maintained(self, generator, simple_workflow):
+        """Test handlers code contains user-maintained marker."""
+        _, handlers_code = generator.generate(
             simple_workflow,
             handler_name="lambda_handler",
-            mode="handlers",
         )
 
-        assert isinstance(result, str)
-        assert "USER-MAINTAINED FILE" in result
-
-    def test_generate_single_mode_backward_compatible(self, generator, simple_workflow):
-        """Test single mode is backward compatible."""
-        result = generator.generate(
-            simple_workflow,
-            handler_name="lambda_handler",
-            mode="single",
-        )
-
-        assert isinstance(result, str)
-        # Should contain TODO placeholders (legacy behavior)
-        assert "TODO:" in result
-
-    def test_unknown_mode_raises_error(self, generator, simple_workflow):
-        """Test that unknown mode raises ValueError."""
-        with pytest.raises(ValueError, match="Unknown generation mode"):
-            generator.generate(
-                simple_workflow,
-                handler_name="lambda_handler",
-                mode="invalid_mode",
-            )
+        assert "USER-MAINTAINED FILE" in handlers_code
 
 
 class TestWorkflowScaffoldContent:
@@ -138,7 +112,6 @@ class TestWorkflowScaffoldContent:
         """Test scaffold contains regeneration warning."""
         workflow_code, _ = generator.generate(
             workflow_with_retry,
-            mode="split",
         )
 
         assert "REGENERATION-SAFE" in workflow_code
@@ -147,7 +120,6 @@ class TestWorkflowScaffoldContent:
         """Test scaffold imports runtime components."""
         workflow_code, _ = generator.generate(
             workflow_with_retry,
-            mode="split",
         )
 
         assert "from durable_lambda.runtime import" in workflow_code
@@ -159,7 +131,6 @@ class TestWorkflowScaffoldContent:
         """Test scaffold imports handlers registry."""
         workflow_code, _ = generator.generate(
             workflow_with_retry,
-            mode="split",
         )
 
         assert "from .handlers import registry" in workflow_code
@@ -168,7 +139,6 @@ class TestWorkflowScaffoldContent:
         """Test scaffold has verification functions."""
         workflow_code, _ = generator.generate(
             workflow_with_retry,
-            mode="split",
         )
 
         assert "def verify_handlers()" in workflow_code
@@ -178,7 +148,6 @@ class TestWorkflowScaffoldContent:
         """Test step wrappers delegate to registry."""
         workflow_code, _ = generator.generate(
             workflow_with_retry,
-            mode="split",
         )
 
         # Should use handler_registry.invoke
@@ -188,7 +157,6 @@ class TestWorkflowScaffoldContent:
         """Test scaffold includes retry in decorator."""
         workflow_code, _ = generator.generate(
             workflow_with_retry,
-            mode="split",
         )
 
         assert "@durable_step(retry_count=5)" in workflow_code
@@ -197,7 +165,6 @@ class TestWorkflowScaffoldContent:
         """Test scaffold does not have TODO placeholders in step functions."""
         workflow_code, _ = generator.generate(
             workflow_with_retry,
-            mode="split",
         )
 
         # The scaffold should delegate, not have TODOs
@@ -237,7 +204,6 @@ class TestHandlersTemplateContent:
         """Test handlers contains preservation warning."""
         _, handlers_code = generator.generate(
             workflow_with_steps,
-            mode="split",
         )
 
         assert "USER-MAINTAINED FILE" in handlers_code
@@ -246,7 +212,6 @@ class TestHandlersTemplateContent:
         """Test handlers imports runtime components."""
         _, handlers_code = generator.generate(
             workflow_with_steps,
-            mode="split",
         )
 
         assert "from durable_lambda.runtime import" in handlers_code
@@ -258,7 +223,6 @@ class TestHandlersTemplateContent:
         """Test handlers creates registry."""
         _, handlers_code = generator.generate(
             workflow_with_steps,
-            mode="split",
         )
 
         assert "registry = HandlerRegistry" in handlers_code
@@ -267,7 +231,6 @@ class TestHandlersTemplateContent:
         """Test handlers has stubs for all steps."""
         _, handlers_code = generator.generate(
             workflow_with_steps,
-            mode="split",
         )
 
         assert '@registry.handler("step1"' in handlers_code
@@ -278,7 +241,6 @@ class TestHandlersTemplateContent:
         """Test handlers has TODO placeholders."""
         _, handlers_code = generator.generate(
             workflow_with_steps,
-            mode="split",
         )
 
         assert "# TODO:" in handlers_code
@@ -287,7 +249,6 @@ class TestHandlersTemplateContent:
         """Test error handlers are specially documented."""
         _, handlers_code = generator.generate(
             workflow_with_steps,
-            mode="split",
         )
 
         assert "ERROR HANDLER" in handlers_code
@@ -296,7 +257,6 @@ class TestHandlersTemplateContent:
         """Test handlers has async handler example."""
         _, handlers_code = generator.generate(
             workflow_with_steps,
-            mode="split",
         )
 
         assert "async def" in handlers_code or "async_example" in handlers_code
@@ -305,7 +265,6 @@ class TestHandlersTemplateContent:
         """Test handlers has fallback handler example."""
         _, handlers_code = generator.generate(
             workflow_with_steps,
-            mode="split",
         )
 
         assert "@registry.fallback" in handlers_code
@@ -430,7 +389,6 @@ class TestGeneratedCodeValidity:
         """Test that workflow.py compiles."""
         workflow_code, _ = generator.generate(
             complex_workflow,
-            mode="split",
         )
 
         # Should compile without syntax errors
@@ -440,18 +398,7 @@ class TestGeneratedCodeValidity:
         """Test that handlers.py compiles."""
         _, handlers_code = generator.generate(
             complex_workflow,
-            mode="split",
         )
 
         # Should compile without syntax errors
         compile(handlers_code, "<handlers.py>", "exec")
-
-    def test_single_mode_code_compiles(self, generator, complex_workflow):
-        """Test that single mode code compiles."""
-        code = generator.generate(
-            complex_workflow,
-            mode="single",
-        )
-
-        # Should compile without syntax errors
-        compile(code, "<single.py>", "exec")

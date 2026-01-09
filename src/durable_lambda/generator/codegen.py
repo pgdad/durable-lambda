@@ -3,9 +3,7 @@
 This module generates Python code using the aws_durable_execution_sdk_python SDK
 from the unified workflow AST.
 
-Supports two generation modes:
-- single: Legacy single-file output (default)
-- split: Two-file output (workflow.py + handlers.py) for regeneration-safe code
+Generates a two-file output (workflow.py + handlers.py) for regeneration-safe code.
 """
 
 from __future__ import annotations
@@ -61,79 +59,28 @@ class CodeGenerator:
         workflow: Workflow,
         handler_name: str = "lambda_handler",
         module_name: str | None = None,
-        mode: str = "single",
         source_file: str | None = None,
-    ) -> str | tuple[str, str]:
+    ) -> tuple[str, str]:
         """Generate Python code from a Workflow.
+
+        Generates a two-file output for regeneration-safe code:
+        - workflow.py: Scaffold that delegates to handlers (safe to regenerate)
+        - handlers.py: User implementations (preserved on regeneration)
 
         Args:
             workflow: The workflow to generate code from.
             handler_name: Name of the handler function.
             module_name: Optional module docstring name.
-            mode: Generation mode:
-                - "single": Legacy single-file output (default)
-                - "split": Returns (workflow.py, handlers.py) tuple
-                - "scaffold": Only workflow.py content
-                - "handlers": Only handlers.py content
             source_file: Optional source file path for documentation.
 
         Returns:
-            Generated Python code (string for single/scaffold/handlers mode,
-            tuple of (workflow_code, handlers_code) for split mode).
-
-        Raises:
-            ValueError: If an unknown mode is specified.
+            Tuple of (workflow_code, handlers_code).
         """
-        if mode == "single":
-            return self._generate_single_file(workflow, handler_name, module_name)
-        elif mode == "split":
-            workflow_code = self._generate_workflow_scaffold(
-                workflow, handler_name, module_name, source_file
-            )
-            handlers_code = self._generate_handlers_template(workflow, module_name)
-            return (workflow_code, handlers_code)
-        elif mode == "scaffold":
-            return self._generate_workflow_scaffold(
-                workflow, handler_name, module_name, source_file
-            )
-        elif mode == "handlers":
-            return self._generate_handlers_template(workflow, module_name)
-        else:
-            raise ValueError(f"Unknown generation mode: {mode}")
-
-    def _generate_single_file(
-        self,
-        workflow: Workflow,
-        handler_name: str,
-        module_name: str | None,
-    ) -> str:
-        """Generate legacy single-file output.
-
-        This preserves the original generate() behavior for backward compatibility.
-        """
-        lines: list[str] = []
-
-        # Module docstring
-        doc_name = module_name or workflow.name
-        lines.append(f'"""Generated Durable Lambda workflow: {doc_name}')
-        if workflow.description:
-            lines.append(f"\n{workflow.description}")
-        lines.append('"""')
-        lines.append("")
-
-        # Imports
-        lines.extend(self._generate_imports(workflow))
-        lines.append("")
-
-        # Step functions
-        step_functions = self._generate_step_functions(workflow)
-        lines.extend(step_functions)
-
-        # Handler function
-        handler = self._generate_handler(workflow, handler_name)
-        lines.extend(handler)
-
-        return "\n".join(lines)
+        workflow_code = self._generate_workflow_scaffold(
+            workflow, handler_name, module_name, source_file
+        )
+        handlers_code = self._generate_handlers_template(workflow, module_name)
+        return (workflow_code, handlers_code)
 
     def _generate_workflow_scaffold(
         self,
@@ -148,7 +95,7 @@ class CodeGenerator:
         """
         if self.env is None:
             raise RuntimeError(
-                "Jinja2 templates not available. Install jinja2 or use mode='single'."
+                "Jinja2 templates not available. Install jinja2."
             )
 
         template = self.env.get_template("workflow.py.j2")
@@ -188,7 +135,7 @@ class CodeGenerator:
         """
         if self.env is None:
             raise RuntimeError(
-                "Jinja2 templates not available. Install jinja2 or use mode='single'."
+                "Jinja2 templates not available. Install jinja2."
             )
 
         template = self.env.get_template("handlers.py.j2")
@@ -265,144 +212,6 @@ class CodeGenerator:
         # Indent all lines for insertion into template
         indented_lines = [f"{self._indent}{line}" for line in lines]
         return "\n".join(indented_lines)
-
-    def _generate_imports(self, workflow: Workflow) -> list[str]:
-        """Generate import statements."""
-        lines = []
-
-        # Check what features are used
-        has_callbacks = any(isinstance(n, CallbackNode) for n in workflow.nodes)
-        has_waits = any(isinstance(n, WaitNode) for n in workflow.nodes)
-        has_durations = has_waits or has_callbacks
-
-        # Duration import
-        duration_import = "Duration" if has_durations else ""
-        callback_import = ", CallbackConfig" if has_callbacks else ""
-
-        if duration_import or callback_import:
-            config_imports = f"{duration_import}{callback_import}".strip(", ")
-            lines.append(
-                f"from aws_durable_execution_sdk_python.config import {config_imports}"
-            )
-
-        # Context imports
-        lines.append(
-            "from aws_durable_execution_sdk_python.context import ("
-        )
-        lines.append("    DurableContext,")
-        lines.append("    StepContext,")
-        lines.append("    durable_step,")
-        lines.append(")")
-        lines.append(
-            "from aws_durable_execution_sdk_python.execution import durable_execution"
-        )
-
-        return lines
-
-    def _generate_step_functions(self, workflow: Workflow) -> list[str]:
-        """Generate @durable_step decorated functions."""
-        lines: list[str] = []
-
-        # Generate a function for each step node
-        for node in workflow.nodes:
-            if isinstance(node, StepNode):
-                lines.extend(self._generate_step_function(node))
-                lines.append("")
-            elif isinstance(node, DecisionNode):
-                # Decision nodes don't need a separate function
-                pass
-            elif isinstance(node, WaitNode):
-                # Wait nodes don't need a separate function
-                pass
-            elif isinstance(node, CallbackNode):
-                # Callback pre/post processing steps
-                pass
-            elif isinstance(node, InvokeNode):
-                # Invoke nodes call other handlers
-                pass
-            elif isinstance(node, LoopNode):
-                # Loop body steps are generated separately
-                pass
-
-        return lines
-
-    def _generate_step_function(self, node: StepNode) -> list[str]:
-        """Generate a single @durable_step function."""
-        lines: list[str] = []
-
-        func_name = self._to_function_name(node.id)
-        label = node.label or node.id
-
-        # Decorator
-        decorator_args = []
-        if node.options:
-            if node.options.retry:
-                decorator_args.append(f"retry_count={node.options.retry}")
-            # Note: backoff and timeout might need different handling in actual SDK
-
-        if decorator_args:
-            lines.append(f"@durable_step({', '.join(decorator_args)})")
-        else:
-            lines.append("@durable_step")
-
-        # Function signature
-        lines.append(f"def {func_name}(step_context: StepContext, data: dict) -> dict:")
-
-        # Function body
-        lines.append(f'{self._indent}"""Execute step: {label}."""')
-        lines.append(f'{self._indent}step_context.logger.info("{label}")')
-        lines.append(f"{self._indent}# TODO: Implement {func_name} logic")
-        lines.append(f"{self._indent}return data")
-
-        return lines
-
-    def _generate_handler(self, workflow: Workflow, handler_name: str) -> list[str]:
-        """Generate the @durable_execution handler function."""
-        lines: list[str] = []
-
-        lines.append("")
-        lines.append("@durable_execution")
-        lines.append(f"def {handler_name}(event: dict, context: DurableContext) -> dict:")
-        lines.append(f'{self._indent}"""Main handler for {workflow.name} workflow."""')
-
-        # Find entry point
-        entry_point = workflow.entry_point or workflow.find_entry_point()
-        if not entry_point:
-            lines.append(f'{self._indent}# No entry point found')
-            lines.append(f'{self._indent}return {{"statusCode": 200, "body": event}}')
-            return lines
-
-        # Generate execution flow
-        body_lines = self._generate_execution_flow(workflow, entry_point)
-        lines.extend([self._indent + line for line in body_lines])
-
-        return lines
-
-    def _generate_execution_flow(
-        self, workflow: Workflow, start_node_id: str
-    ) -> list[str]:
-        """Generate the execution flow from a starting node."""
-        lines: list[str] = []
-        visited: set[str] = set()
-
-        # Track the current result variable
-        result_var = "result"
-        lines.append(f"{result_var} = event")
-        lines.append("")
-
-        # Process nodes in flow order
-        self._generate_node_code(
-            workflow, start_node_id, lines, visited, result_var, indent_level=0
-        )
-
-        # Return statement
-        lines.append("")
-        lines.append("return {")
-        lines.append(f'{self._indent}"statusCode": 200,')
-        lines.append(f'{self._indent}"body": {result_var}')
-        lines.append("}")
-
-        return lines
 
     def _generate_node_code(
         self,
@@ -910,11 +719,6 @@ class CodeGenerator:
 
         # Field check
         return f'{result_var}.get("{label}")'
-
-    def generate_step_function(self, node: StepNode) -> str:
-        """Generate code for a single step function."""
-        lines = self._generate_step_function(node)
-        return "\n".join(lines)
 
     def generate_wait_code(self, node: WaitNode) -> str:
         """Generate code for a wait operation."""

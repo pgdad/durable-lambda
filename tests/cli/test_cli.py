@@ -30,25 +30,20 @@ class TestCLIConvert:
             input_file = f.name
 
         try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".py", delete=False
-            ) as f:
-                output_file = f.name
+            with tempfile.TemporaryDirectory() as output_dir:
+                result = runner.invoke(
+                    cli, ["convert", input_file, "-o", output_dir, "-f", "mermaid"]
+                )
+                assert result.exit_code == 0 or "error" not in result.output.lower()
 
-            result = runner.invoke(
-                cli, ["convert", input_file, "-o", output_file, "-f", "mermaid"]
-            )
-            assert result.exit_code == 0 or "error" not in result.output.lower()
-
-            if os.path.exists(output_file):
-                with open(output_file) as f:
-                    content = f.read()
-                    if content:
-                        assert "def " in content or "import" in content
+                workflow_file = os.path.join(output_dir, "workflow.py")
+                if os.path.exists(workflow_file):
+                    with open(workflow_file) as f:
+                        content = f.read()
+                        if content:
+                            assert "def " in content or "import" in content
         finally:
             os.unlink(input_file)
-            if os.path.exists(output_file):
-                os.unlink(output_file)
 
     def test_convert_yaml_file(self, runner):
         """Convert YAML file to Python."""
@@ -67,20 +62,14 @@ steps:
             input_file = f.name
 
         try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".py", delete=False
-            ) as f:
-                output_file = f.name
-
-            result = runner.invoke(
-                cli, ["convert", input_file, "-o", output_file, "-f", "yaml"]
-            )
-            # Check either success or graceful failure
-            assert result.exit_code == 0 or result.exit_code is not None
+            with tempfile.TemporaryDirectory() as output_dir:
+                result = runner.invoke(
+                    cli, ["convert", input_file, "-o", output_dir, "-f", "yaml"]
+                )
+                # Check either success or graceful failure
+                assert result.exit_code == 0 or result.exit_code is not None
         finally:
             os.unlink(input_file)
-            if os.path.exists(output_file):
-                os.unlink(output_file)
 
     def test_convert_asl_file(self, runner):
         """Convert ASL file to Python."""
@@ -101,19 +90,13 @@ steps:
             input_file = f.name
 
         try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".py", delete=False
-            ) as f:
-                output_file = f.name
-
-            result = runner.invoke(
-                cli, ["convert", input_file, "-o", output_file, "-f", "asl"]
-            )
-            assert result.exit_code == 0 or result.exit_code is not None
+            with tempfile.TemporaryDirectory() as output_dir:
+                result = runner.invoke(
+                    cli, ["convert", input_file, "-o", output_dir, "-f", "asl"]
+                )
+                assert result.exit_code == 0 or result.exit_code is not None
         finally:
             os.unlink(input_file)
-            if os.path.exists(output_file):
-                os.unlink(output_file)
 
     def test_convert_auto_detect_format(self, runner):
         """Auto-detect format from file extension."""

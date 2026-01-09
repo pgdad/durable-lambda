@@ -7,7 +7,7 @@ A Python tool that converts workflow definitions into AWS Lambda Durable Functio
 - Convert visual Mermaid flowcharts to executable Python code
 - YAML DSL for programmatic workflow definition
 - Migrate existing AWS Step Functions to Durable Lambda
-- **Regeneration-safe split mode**: Separate workflow scaffold from user code
+- **Regeneration-safe code generation**: Separate workflow scaffold from user code
   - Regenerate workflow structure without losing business logic
   - Decorator-based handler registration
   - Both sync and async handlers supported
@@ -59,80 +59,12 @@ flowchart TD
 ### 2. Convert to Python
 
 ```bash
-durable-lambda convert workflow.mmd -o handler.py
+durable-lambda convert workflow.mmd -o ./my_workflow
 ```
 
-### 3. Generated Code
+### 3. Generated Files
 
-```python
-"""Generated Durable Lambda workflow: workflow"""
-
-from aws_durable_execution_sdk_python.context import (
-    DurableContext,
-    StepContext,
-    durable_step,
-)
-from aws_durable_execution_sdk_python.execution import durable_execution
-from aws_durable_execution_sdk_python.config import Duration
-
-
-@durable_step(retry_count=3)
-def process_payment(step_context: StepContext, data: dict) -> dict:
-    """Execute step: Process Payment."""
-    step_context.logger.info("Process Payment")
-    # TODO: Implement process_payment logic
-    return data
-
-
-@durable_step
-def receive_order(step_context: StepContext, data: dict) -> dict:
-    """Execute step: Receive Order."""
-    step_context.logger.info("Receive Order")
-    # TODO: Implement receive_order logic
-    return data
-
-
-# ... more step functions ...
-
-
-@durable_execution
-def lambda_handler(event: dict, context: DurableContext) -> dict:
-    """Main handler for workflow workflow."""
-    result = event
-
-    # Step: Receive Order
-    result = context.step(receive_order(result))
-
-    # Decision: Valid?
-    if result.get("valid"):
-        # Step: Process Payment
-        result = context.step(process_payment(result))
-
-        # Wait: wait:5s
-        context.wait(Duration.from_seconds(5))
-
-        # Step: Ship Order
-        result = context.step(ship_order(result))
-    else:
-        # Step: Reject Order
-        result = context.step(reject_order(result))
-
-    # Step: Complete
-    result = context.step(complete(result))
-
-    return {
-        "statusCode": 200,
-        "body": result
-    }
-```
-
-## Split Mode (Regeneration-Safe)
-
-Split mode generates two files, allowing you to regenerate the workflow scaffold without losing your business logic:
-
-```bash
-durable-lambda convert workflow.mmd -o ./my_workflow --mode split
-```
+The converter generates two files, allowing you to regenerate the workflow scaffold without losing your business logic:
 
 This creates:
 ```
@@ -190,16 +122,16 @@ async def fetch_inventory(ctx: HandlerContext, data: dict) -> Result[dict]:
 
 ```bash
 # Initial generation
-durable-lambda convert workflow.mmd -o ./my_workflow --mode split
+durable-lambda convert workflow.mmd -o ./my_workflow
 
 # Implement handlers in handlers.py...
 
 # Workflow changed? Regenerate safely:
-durable-lambda convert workflow.mmd -o ./my_workflow --mode split
+durable-lambda convert workflow.mmd -o ./my_workflow
 # Output: "Skipped: handlers.py exists (use --force-handlers to overwrite)"
 
 # Force regenerate handlers (WARNING: loses your code!)
-durable-lambda convert workflow.mmd -o ./my_workflow --mode split --force-handlers
+durable-lambda convert workflow.mmd -o ./my_workflow --force-handlers
 ```
 
 ### Error Handling Patterns
@@ -236,36 +168,32 @@ def validate_order(ctx: HandlerContext, data: dict) -> Result[dict]:
 Convert a workflow definition to Python code:
 
 ```bash
-# Basic conversion (single file)
-durable-lambda convert workflow.mmd -o handler.py
-
-# Split mode (workflow.py + handlers.py)
-durable-lambda convert workflow.mmd -o ./my_workflow --mode split
+# Basic conversion (generates workflow.py + handlers.py)
+durable-lambda convert workflow.mmd -o ./my_workflow
 
 # Regenerate workflow only (preserves handlers.py)
-durable-lambda convert workflow.mmd -o ./my_workflow --mode split
+durable-lambda convert workflow.mmd -o ./my_workflow
 
 # Force regenerate handlers.py
-durable-lambda convert workflow.mmd -o ./my_workflow --mode split --force-handlers
+durable-lambda convert workflow.mmd -o ./my_workflow --force-handlers
 
 # With custom handler name
-durable-lambda convert workflow.yaml --handler-name my_workflow -o handler.py
+durable-lambda convert workflow.yaml --handler-name my_workflow -o ./output
 
 # Dry run (preview without writing)
 durable-lambda convert workflow.mmd --dry-run
 
 # Verbose output
-durable-lambda convert workflow.mmd -o handler.py -v
+durable-lambda convert workflow.mmd -o ./my_workflow -v
 ```
 
 **Options:**
 | Option | Description |
 |--------|-------------|
-| `-o, --output` | Output file (single mode) or directory (split mode) |
+| `-o, --output` | Output directory for generated workflow package |
 | `-f, --format` | Input format: `mermaid`, `yaml`, `asl` (auto-detected) |
 | `--handler-name` | Name for the generated handler function |
-| `--mode` | Generation mode: `single` (default) or `split` |
-| `--force-handlers` | Overwrite handlers.py in split mode |
+| `--force-handlers` | Overwrite handlers.py (WARNING: loses your code!) |
 | `--dry-run` | Preview without writing files |
 | `-v, --verbose` | Show detailed output |
 
