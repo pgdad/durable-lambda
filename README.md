@@ -7,6 +7,11 @@ A Python tool that converts workflow definitions into AWS Lambda Durable Functio
 - Convert visual Mermaid flowcharts to executable Python code
 - YAML DSL for programmatic workflow definition
 - Migrate existing AWS Step Functions to Durable Lambda
+- **Regeneration-safe split mode**: Separate workflow scaffold from user code
+  - Regenerate workflow structure without losing business logic
+  - Decorator-based handler registration
+  - Both sync and async handlers supported
+  - Return-based (Result) and exception-based error handling
 - Full support for all Durable Lambda SDK features:
   - `@durable_step` decorated checkpointed functions
   - `context.wait()` for timed waits
@@ -121,6 +126,101 @@ def lambda_handler(event: dict, context: DurableContext) -> dict:
     }
 ```
 
+## Split Mode (Regeneration-Safe)
+
+Split mode generates two files, allowing you to regenerate the workflow scaffold without losing your business logic:
+
+```bash
+durable-lambda convert workflow.mmd -o ./my_workflow --mode split
+```
+
+This creates:
+```
+my_workflow/
+├── __init__.py      # Package marker
+├── workflow.py      # Generated scaffold (safe to regenerate)
+└── handlers.py      # Your implementations (preserved)
+```
+
+### workflow.py (Generated)
+
+Contains the workflow orchestration - step wrappers that delegate to your handlers:
+
+```python
+@durable_step(retry_count=3)
+def process_payment(step_context: StepContext, data: dict) -> dict:
+    """Execute step: Process Payment - delegates to handlers.py"""
+    ctx = HandlerContext.from_step_context(step_context, ...)
+    result = handler_registry.invoke("process_payment", ctx, data)
+    # ... result handling
+```
+
+### handlers.py (Your Code)
+
+Contains your business logic using decorator-based registration:
+
+```python
+from durable_lambda.runtime import HandlerContext, HandlerRegistry, Result
+
+registry = HandlerRegistry("my_workflow")
+
+@registry.handler("process_payment")
+def process_payment(ctx: HandlerContext, data: dict) -> Result[dict]:
+    """Process the payment."""
+    ctx.logger.info(f"Processing payment for order {data.get('order_id')}")
+
+    # Your business logic here
+    payment_result = payment_service.charge(data["amount"])
+
+    if payment_result.success:
+        return Result.ok({"payment_id": payment_result.id, **data})
+    else:
+        return Result.fail(PaymentError(payment_result.error))
+
+# Async handlers are also supported
+@registry.handler("fetch_inventory")
+async def fetch_inventory(ctx: HandlerContext, data: dict) -> Result[dict]:
+    async with aiohttp.ClientSession() as session:
+        async with session.get(INVENTORY_URL) as resp:
+            inventory = await resp.json()
+    return Result.ok({"inventory": inventory, **data})
+```
+
+### Regeneration Workflow
+
+```bash
+# Initial generation
+durable-lambda convert workflow.mmd -o ./my_workflow --mode split
+
+# Implement handlers in handlers.py...
+
+# Workflow changed? Regenerate safely:
+durable-lambda convert workflow.mmd -o ./my_workflow --mode split
+# Output: "Skipped: handlers.py exists (use --force-handlers to overwrite)"
+
+# Force regenerate handlers (WARNING: loses your code!)
+durable-lambda convert workflow.mmd -o ./my_workflow --mode split --force-handlers
+```
+
+### Error Handling Patterns
+
+Both return-based and exception-based patterns are supported:
+
+```python
+@registry.handler("validate_order")
+def validate_order(ctx: HandlerContext, data: dict) -> Result[dict]:
+    # Return-based error handling
+    if not data.get("order_id"):
+        return Result.fail(ValueError("Missing order_id"))
+
+    # Or raise exceptions (auto-converted to Failure)
+    if data.get("amount", 0) <= 0:
+        raise ValueError("Invalid amount")
+
+    # Plain dict return (auto-wrapped in Result.ok)
+    return {"validated": True, **data}
+```
+
 ## Input Formats
 
 | Format | Extension | Use Case |
@@ -136,8 +236,17 @@ def lambda_handler(event: dict, context: DurableContext) -> dict:
 Convert a workflow definition to Python code:
 
 ```bash
-# Basic conversion
+# Basic conversion (single file)
 durable-lambda convert workflow.mmd -o handler.py
+
+# Split mode (workflow.py + handlers.py)
+durable-lambda convert workflow.mmd -o ./my_workflow --mode split
+
+# Regenerate workflow only (preserves handlers.py)
+durable-lambda convert workflow.mmd -o ./my_workflow --mode split
+
+# Force regenerate handlers.py
+durable-lambda convert workflow.mmd -o ./my_workflow --mode split --force-handlers
 
 # With custom handler name
 durable-lambda convert workflow.yaml --handler-name my_workflow -o handler.py
@@ -148,6 +257,17 @@ durable-lambda convert workflow.mmd --dry-run
 # Verbose output
 durable-lambda convert workflow.mmd -o handler.py -v
 ```
+
+**Options:**
+| Option | Description |
+|--------|-------------|
+| `-o, --output` | Output file (single mode) or directory (split mode) |
+| `-f, --format` | Input format: `mermaid`, `yaml`, `asl` (auto-detected) |
+| `--handler-name` | Name for the generated handler function |
+| `--mode` | Generation mode: `single` (default) or `split` |
+| `--force-handlers` | Overwrite handlers.py in split mode |
+| `--dry-run` | Preview without writing files |
+| `-v, --verbose` | Show detailed output |
 
 ### Validate
 
@@ -190,7 +310,7 @@ pytest tests/ --cov=src/durable_lambda --cov-report=html
 ## Project Structure
 
 ```
-mermaid-flow-durable-lambda/
+durable-lambda/
 ├── src/durable_lambda/
 │   ├── ast/
 │   │   └── nodes.py           # Unified AST definitions
@@ -199,11 +319,17 @@ mermaid-flow-durable-lambda/
 │   │   ├── yaml_dsl/          # YAML DSL parser
 │   │   └── asl/               # AWS ASL parser
 │   ├── generator/
-│   │   └── codegen.py         # Python code generator
+│   │   ├── codegen.py         # Python code generator
+│   │   └── templates/         # Jinja2 templates for split mode
+│   ├── runtime/               # Handler runtime support
+│   │   ├── result.py          # Result type (Success/Failure)
+│   │   ├── context.py         # HandlerContext class
+│   │   └── registry.py        # Handler registration
 │   └── cli.py                 # Command-line interface
 ├── tests/
 │   ├── parsers/               # Parser unit tests
 │   ├── generator/             # Generator unit tests
+│   ├── runtime/               # Runtime module tests
 │   ├── cli/                   # CLI tests
 │   └── integration/           # End-to-end tests
 ├── docs/                      # Documentation
