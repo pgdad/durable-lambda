@@ -89,7 +89,7 @@ def main() -> None:
     "-o",
     "--output",
     type=click.Path(path_type=Path),
-    help="Output file path. If not specified, prints to stdout.",
+    help="Output file/directory path. For --mode=split, this is a directory.",
 )
 @click.option(
     "-f",
@@ -106,6 +106,17 @@ def main() -> None:
 @click.option(
     "--module-name",
     help="Module name for the generated code docstring.",
+)
+@click.option(
+    "--mode",
+    type=click.Choice(["single", "split"]),
+    default="single",
+    help="Generation mode: 'single' for legacy, 'split' for workflow.py + handlers.py",
+)
+@click.option(
+    "--force-handlers",
+    is_flag=True,
+    help="Force regeneration of handlers.py even if it exists (WARNING: overwrites user code!)",
 )
 @click.option(
     "--include-tests",
@@ -129,6 +140,8 @@ def convert(
     input_format: str | None,
     handler_name: str,
     module_name: str | None,
+    mode: str,
+    force_handlers: bool,
     include_tests: bool,
     dry_run: bool,
     verbose: bool,
@@ -137,10 +150,15 @@ def convert(
 
     INPUT_FILE: Path to the workflow definition file.
 
+    With --mode=split, generates two files in a directory:
+      - workflow.py: Regeneration-safe scaffold
+      - handlers.py: User implementations (preserved on regeneration)
+
     Examples:
         durable-lambda convert workflow.mmd -o handler.py
         durable-lambda convert workflow.yaml --handler-name my_handler
         durable-lambda convert workflow.asl.json --dry-run
+        durable-lambda convert workflow.mmd -o ./my_workflow --mode split
     """
     try:
         # Detect format
@@ -152,6 +170,7 @@ def convert(
         if verbose:
             console.print(f"[blue]Input format:[/] {format_name}")
             console.print(f"[blue]Input file:[/] {input_file}")
+            console.print(f"[blue]Generation mode:[/] {mode}")
 
         # Read input
         content = input_file.read_text()
@@ -172,33 +191,101 @@ def convert(
 
         # Generate code
         generator = CodeGenerator()
-        code = generator.generate(
-            workflow,
-            handler_name=handler_name,
-            module_name=module_name,
-        )
 
-        if verbose:
-            console.print(f"[blue]Generated code:[/] {len(code)} characters")
+        if mode == "split":
+            # Split mode - generate workflow.py and handlers.py
+            result = generator.generate(
+                workflow,
+                handler_name=handler_name,
+                module_name=module_name,
+                mode="split",
+                source_file=str(input_file),
+            )
+            workflow_code, handlers_code = result
 
-        # Output
-        if dry_run:
-            console.print("\n[yellow]--- Generated Code (dry run) ---[/]\n")
-            syntax = Syntax(code, "python", theme="monokai", line_numbers=True)
-            console.print(syntax)
-        elif output:
-            output.write_text(code)
-            console.print(f"[green]Generated:[/] {output}")
+            if verbose:
+                console.print(f"[blue]Workflow code:[/] {len(workflow_code)} characters")
+                console.print(f"[blue]Handlers code:[/] {len(handlers_code)} characters")
 
-            # Generate tests if requested
-            if include_tests:
-                test_file = output.parent / f"test_{output.name}"
-                test_code = _generate_test_stubs(workflow, handler_name, output.stem)
-                test_file.write_text(test_code)
-                console.print(f"[green]Generated tests:[/] {test_file}")
+            # Output
+            if dry_run:
+                console.print("\n[yellow]--- workflow.py (dry run) ---[/]\n")
+                syntax = Syntax(workflow_code, "python", theme="monokai", line_numbers=True)
+                console.print(syntax)
+                console.print("\n[yellow]--- handlers.py (dry run) ---[/]\n")
+                syntax = Syntax(handlers_code, "python", theme="monokai", line_numbers=True)
+                console.print(syntax)
+            elif output:
+                # Output is a directory for split mode
+                output_dir = output
+                output_dir.mkdir(parents=True, exist_ok=True)
+
+                # Create __init__.py if it doesn't exist
+                init_file = output_dir / "__init__.py"
+                if not init_file.exists():
+                    init_file.write_text(f'"""Generated workflow package: {workflow.name}."""\n')
+                    console.print(f"[green]Created:[/] {init_file}")
+
+                # Always write workflow.py (regeneration-safe)
+                workflow_file = output_dir / "workflow.py"
+                workflow_file.write_text(workflow_code)
+                console.print(f"[green]Generated:[/] {workflow_file}")
+
+                # Only write handlers.py if missing or --force-handlers
+                handlers_file = output_dir / "handlers.py"
+                if not handlers_file.exists():
+                    handlers_file.write_text(handlers_code)
+                    console.print(f"[green]Generated:[/] {handlers_file}")
+                elif force_handlers:
+                    handlers_file.write_text(handlers_code)
+                    console.print(f"[yellow]Overwritten:[/] {handlers_file} (--force-handlers)")
+                else:
+                    console.print(
+                        f"[yellow]Skipped:[/] {handlers_file} exists "
+                        "(use --force-handlers to overwrite)"
+                    )
+
+                # Generate tests if requested
+                if include_tests:
+                    test_file = output_dir / "test_workflow.py"
+                    test_code = _generate_test_stubs(workflow, handler_name, "workflow")
+                    test_file.write_text(test_code)
+                    console.print(f"[green]Generated tests:[/] {test_file}")
+            else:
+                # No output specified - print workflow.py to stdout
+                console.print("[yellow]Note: Use -o to specify output directory for split mode[/]")
+                print(workflow_code)
+
         else:
-            # Print to stdout
-            print(code)
+            # Single file mode (legacy)
+            code = generator.generate(
+                workflow,
+                handler_name=handler_name,
+                module_name=module_name,
+                mode="single",
+            )
+
+            if verbose:
+                console.print(f"[blue]Generated code:[/] {len(code)} characters")
+
+            # Output
+            if dry_run:
+                console.print("\n[yellow]--- Generated Code (dry run) ---[/]\n")
+                syntax = Syntax(code, "python", theme="monokai", line_numbers=True)
+                console.print(syntax)
+            elif output:
+                output.write_text(code)
+                console.print(f"[green]Generated:[/] {output}")
+
+                # Generate tests if requested
+                if include_tests:
+                    test_file = output.parent / f"test_{output.name}"
+                    test_code = _generate_test_stubs(workflow, handler_name, output.stem)
+                    test_file.write_text(test_code)
+                    console.print(f"[green]Generated tests:[/] {test_file}")
+            else:
+                # Print to stdout
+                print(code)
 
     except ValueError as e:
         error_console.print(f"[red]Error:[/] {e}")

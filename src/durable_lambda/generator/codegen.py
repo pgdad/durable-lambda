@@ -2,12 +2,18 @@
 
 This module generates Python code using the aws_durable_execution_sdk_python SDK
 from the unified workflow AST.
+
+Supports two generation modes:
+- single: Legacy single-file output (default)
+- split: Two-file output (workflow.py + handlers.py) for regeneration-safe code
 """
 
 from __future__ import annotations
 
+import json
 import keyword
 import re
+from datetime import datetime
 from typing import Any
 
 from jinja2 import Environment, PackageLoader, select_autoescape
@@ -55,16 +61,55 @@ class CodeGenerator:
         workflow: Workflow,
         handler_name: str = "lambda_handler",
         module_name: str | None = None,
-    ) -> str:
+        mode: str = "single",
+        source_file: str | None = None,
+    ) -> str | tuple[str, str]:
         """Generate Python code from a Workflow.
 
         Args:
             workflow: The workflow to generate code from.
             handler_name: Name of the handler function.
             module_name: Optional module docstring name.
+            mode: Generation mode:
+                - "single": Legacy single-file output (default)
+                - "split": Returns (workflow.py, handlers.py) tuple
+                - "scaffold": Only workflow.py content
+                - "handlers": Only handlers.py content
+            source_file: Optional source file path for documentation.
 
         Returns:
-            Generated Python code.
+            Generated Python code (string for single/scaffold/handlers mode,
+            tuple of (workflow_code, handlers_code) for split mode).
+
+        Raises:
+            ValueError: If an unknown mode is specified.
+        """
+        if mode == "single":
+            return self._generate_single_file(workflow, handler_name, module_name)
+        elif mode == "split":
+            workflow_code = self._generate_workflow_scaffold(
+                workflow, handler_name, module_name, source_file
+            )
+            handlers_code = self._generate_handlers_template(workflow, module_name)
+            return (workflow_code, handlers_code)
+        elif mode == "scaffold":
+            return self._generate_workflow_scaffold(
+                workflow, handler_name, module_name, source_file
+            )
+        elif mode == "handlers":
+            return self._generate_handlers_template(workflow, module_name)
+        else:
+            raise ValueError(f"Unknown generation mode: {mode}")
+
+    def _generate_single_file(
+        self,
+        workflow: Workflow,
+        handler_name: str,
+        module_name: str | None,
+    ) -> str:
+        """Generate legacy single-file output.
+
+        This preserves the original generate() behavior for backward compatibility.
         """
         lines: list[str] = []
 
@@ -89,6 +134,137 @@ class CodeGenerator:
         lines.extend(handler)
 
         return "\n".join(lines)
+
+    def _generate_workflow_scaffold(
+        self,
+        workflow: Workflow,
+        handler_name: str,
+        module_name: str | None,
+        source_file: str | None = None,
+    ) -> str:
+        """Generate the workflow.py scaffold file.
+
+        This generates a regeneration-safe scaffold that delegates to handlers.
+        """
+        if self.env is None:
+            raise RuntimeError(
+                "Jinja2 templates not available. Install jinja2 or use mode='single'."
+            )
+
+        template = self.env.get_template("workflow.py.j2")
+
+        # Collect step information
+        steps = self._collect_steps(workflow)
+
+        # Check feature usage
+        has_callbacks = any(isinstance(n, CallbackNode) for n in workflow.nodes)
+        has_waits = any(isinstance(n, WaitNode) for n in workflow.nodes)
+        has_durations = has_waits or has_callbacks
+
+        # Generate execution flow
+        execution_flow = self._generate_execution_flow_for_template(workflow, handler_name)
+
+        return template.render(
+            workflow=workflow,
+            handler_name=handler_name,
+            module_name=module_name or workflow.name,
+            steps=steps,
+            has_callbacks=has_callbacks,
+            has_waits=has_waits,
+            has_durations=has_durations,
+            execution_flow=execution_flow,
+            generated_timestamp=datetime.now().isoformat(),
+            source_file=source_file,
+        )
+
+    def _generate_handlers_template(
+        self,
+        workflow: Workflow,
+        module_name: str | None,
+    ) -> str:
+        """Generate the handlers.py template file.
+
+        This generates stubs for all steps that users will implement.
+        """
+        if self.env is None:
+            raise RuntimeError(
+                "Jinja2 templates not available. Install jinja2 or use mode='single'."
+            )
+
+        template = self.env.get_template("handlers.py.j2")
+
+        # Collect step information for stubs
+        steps = self._collect_steps(workflow)
+
+        return template.render(
+            workflow=workflow,
+            module_name=module_name or workflow.name,
+            steps=steps,
+            generated_timestamp=datetime.now().isoformat(),
+        )
+
+    def _collect_steps(self, workflow: Workflow) -> list[dict[str, Any]]:
+        """Collect step information for template rendering.
+
+        Returns:
+            List of step dictionaries with id, func_name, label, etc.
+        """
+        steps = []
+        for node in workflow.nodes:
+            if isinstance(node, StepNode):
+                has_retry = bool(node.options and node.options.retry)
+                retry_count = node.options.retry if node.options and node.options.retry else 0
+
+                # Build metadata dict
+                metadata: dict[str, Any] = {}
+                if node.options:
+                    if node.options.retry:
+                        metadata["retry"] = node.options.retry
+                    if node.options.backoff:
+                        metadata["backoff"] = node.options.backoff
+                    if node.options.timeout:
+                        metadata["timeout"] = node.options.timeout.total_seconds
+
+                steps.append({
+                    "id": node.id,
+                    "func_name": self._to_function_name(node.id),
+                    "label": node.label or node.id,
+                    "has_retry": has_retry,
+                    "retry_count": retry_count,
+                    "is_error_handler": node.is_error_handler,
+                    "metadata": metadata,
+                })
+        return steps
+
+    def _generate_execution_flow_for_template(
+        self,
+        workflow: Workflow,
+        handler_name: str,
+    ) -> str:
+        """Generate execution flow code for template injection.
+
+        This generates the main execution flow that goes inside the handler function.
+        """
+        # Find entry point
+        entry_point = workflow.entry_point or workflow.find_entry_point()
+        if not entry_point:
+            return f'{self._indent}# No entry point found in workflow\n{self._indent}pass'
+
+        # Generate execution flow
+        lines: list[str] = []
+        visited: set[str] = set()
+        result_var = "result"
+        lines.append(f"{result_var} = event")
+        lines.append("")
+
+        # Process nodes in flow order
+        self._generate_node_code(
+            workflow, entry_point, lines, visited, result_var, indent_level=0
+        )
+
+        # Indent all lines for insertion into template
+        indented_lines = [f"{self._indent}{line}" for line in lines]
+        return "\n".join(indented_lines)
 
     def _generate_imports(self, workflow: Workflow) -> list[str]:
         """Generate import statements."""

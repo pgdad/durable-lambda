@@ -1,0 +1,217 @@
+"""Generated Durable Lambda workflow: {{ module_name }}
+{% if workflow.description %}
+{{ workflow.description }}
+{% endif %}
+
+=============================================================================
+REGENERATION-SAFE FILE
+=============================================================================
+This file is auto-generated and can be safely regenerated without losing
+your business logic. All handler implementations should be in handlers.py.
+
+Generated: {{ generated_timestamp }}
+Source: {{ source_file or 'unknown' }}
+=============================================================================
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+# AWS Durable Execution SDK imports
+{% if has_durations %}
+from aws_durable_execution_sdk_python.config import Duration{% if has_callbacks %}, CallbackConfig{% endif %}
+
+{% endif %}
+from aws_durable_execution_sdk_python.context import (
+    DurableContext,
+    StepContext,
+    durable_step,
+)
+from aws_durable_execution_sdk_python.execution import durable_execution
+
+# Handler runtime imports
+from durable_lambda.runtime import (
+    HandlerContext,
+    HandlerRegistry,
+    Result,
+    Success,
+    Failure,
+)
+
+# Import handlers from user-maintained file
+try:
+    from .handlers import registry as handler_registry
+except ImportError:
+    # Handlers file not found - create default registry with fallback
+    handler_registry = HandlerRegistry("{{ workflow.name }}")
+
+    @handler_registry.fallback
+    def _default_fallback(ctx: HandlerContext, data: dict) -> Result[dict]:
+        ctx.logger.warning(
+            f"No handler registered for step: {ctx.step_name}. "
+            "Implement handlers in handlers.py"
+        )
+        return Result.ok(data)
+
+
+# =============================================================================
+# Step Wrapper Functions
+# =============================================================================
+# These functions wrap the handler registry calls with the @durable_step
+# decorator required by the AWS SDK. They delegate to handlers.py.
+# DO NOT implement business logic here - implement it in handlers.py instead.
+
+{% for step in steps %}
+@durable_step{% if step.has_retry %}(retry_count={{ step.retry_count }}){% endif %}
+
+def {{ step.func_name }}(step_context: StepContext, data: dict) -> dict:
+    """Execute step: {{ step.label }}
+
+    This is a generated wrapper. Implement the actual logic in handlers.py
+    using: @registry.handler("{{ step.id }}")
+    {% if step.has_retry %}
+    Retry configuration: {{ step.retry_count }} attempts
+    {% endif %}
+    """
+    # Create handler context from SDK context
+    ctx = HandlerContext.from_step_context(
+        step_context,
+        step_name="{{ step.id }}",
+        step_label="{{ step.label }}",
+        metadata={{ step.metadata | tojson }},
+        workflow_name="{{ workflow.name }}",
+    )
+    {% if step.has_retry %}
+    ctx = HandlerContext(
+        step_name=ctx.step_name,
+        step_label=ctx.step_label,
+        logger=ctx.logger,
+        metadata=ctx.metadata,
+        workflow_name=ctx.workflow_name,
+        execution_id=ctx.execution_id,
+        attempt=ctx.attempt,
+        max_retries={{ step.retry_count }},
+        _sdk_context=ctx._sdk_context,
+    )
+    {% endif %}
+
+    # Log step start
+    ctx.log_step_start()
+
+    # Invoke the registered handler
+    result = handler_registry.invoke("{{ step.id }}", ctx, data)
+
+    # Handle result
+    if isinstance(result, Success):
+        ctx.log_step_complete(result.value)
+        return result.value
+    elif isinstance(result, Failure):
+        ctx.log_step_error(result.error)
+        # Re-raise the original exception for SDK error handling
+        raise result.error
+    else:
+        # Unexpected result type - pass through
+        return result if isinstance(result, dict) else {"value": result}
+
+{% endfor %}
+
+# =============================================================================
+# Main Workflow Handler
+# =============================================================================
+
+@durable_execution
+def {{ handler_name }}(event: dict, context: DurableContext) -> dict:
+    """Main handler for {{ workflow.name }} workflow.
+
+    This function orchestrates the workflow execution by calling step
+    functions in the correct order based on the workflow definition.
+
+    Args:
+        event: Input event data
+        context: Durable execution context from AWS SDK
+
+    Returns:
+        Workflow result dictionary with statusCode and body
+    """
+    result = event
+
+{{ execution_flow }}
+
+    return {
+        "statusCode": 200,
+        "body": result
+    }
+
+
+# =============================================================================
+# Handler Registration Verification
+# =============================================================================
+
+REQUIRED_HANDLERS = [
+{% for step in steps %}
+    "{{ step.id }}",
+{% endfor %}
+]
+
+
+def verify_handlers() -> dict[str, bool]:
+    """Verify all required handlers are registered.
+
+    Call this function to check if all workflow steps have handler
+    implementations in handlers.py.
+
+    Returns:
+        Dictionary mapping step names to registration status (True/False)
+
+    Example:
+        >>> status = verify_handlers()
+        >>> missing = [s for s, ok in status.items() if not ok]
+        >>> if missing:
+        ...     print(f"Missing handlers: {missing}")
+    """
+    return {
+        step: handler_registry.has(step)
+        for step in REQUIRED_HANDLERS
+    }
+
+
+def list_missing_handlers() -> list[str]:
+    """List step names that don't have registered handlers.
+
+    Returns:
+        List of step names without handler implementations
+
+    Example:
+        >>> missing = list_missing_handlers()
+        >>> if missing:
+        ...     print(f"Implement these handlers: {missing}")
+    """
+    verification = verify_handlers()
+    return [step for step, registered in verification.items() if not registered]
+
+
+def get_handler_info() -> dict[str, dict[str, Any]]:
+    """Get information about all registered handlers.
+
+    Returns:
+        Dictionary with handler details (description, metadata, etc.)
+    """
+    info = {}
+    for step in REQUIRED_HANDLERS:
+        handler = handler_registry.get(step)
+        if handler:
+            info[step] = {
+                "registered": True,
+                "is_async": handler.is_async,
+                "description": handler.description,
+                "metadata": handler.metadata,
+            }
+        else:
+            info[step] = {
+                "registered": False,
+                "is_async": None,
+                "description": None,
+                "metadata": {},
+            }
+    return info

@@ -1,0 +1,206 @@
+"""Handler implementations for {{ module_name }} workflow.
+
+=============================================================================
+USER-MAINTAINED FILE
+=============================================================================
+This file contains your business logic implementations. It will NOT be
+overwritten when regenerating the workflow scaffold (workflow.py).
+
+Implement each step by decorating a function with @registry.handler("step_name").
+Both sync and async handlers are supported - the runtime detects the type
+automatically.
+
+Generated: {{ generated_timestamp }}
+=============================================================================
+
+Handler Patterns:
+-----------------
+1. Return-based success:
+   return Result.ok({"key": "value", **data})
+
+2. Return-based failure:
+   return Result.fail(ValueError("Invalid input"))
+
+3. Exception-based (automatically caught and converted):
+   raise ValueError("Something went wrong")
+
+4. Plain dict return (auto-wrapped in Result.ok):
+   return {"status": "complete", **data}
+
+Async handlers:
+---------------
+Just use 'async def' instead of 'def' - the runtime handles it automatically.
+
+    @registry.handler("fetch_data")
+    async def fetch_data(ctx: HandlerContext, data: dict) -> Result[dict]:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(data["url"]) as resp:
+                result = await resp.json()
+        return Result.ok({"response": result, **data})
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+# Import handler runtime components
+from durable_lambda.runtime import (
+    HandlerContext,
+    HandlerRegistry,
+    Result,
+)
+
+# Create registry for this workflow
+# This registry is imported by the generated workflow.py
+registry = HandlerRegistry("{{ workflow.name }}")
+
+
+# =============================================================================
+# Handler Implementations
+# =============================================================================
+# Implement your business logic below. Each handler receives:
+#   - ctx: HandlerContext with logging, metadata, and step info
+#   - data: dict containing the current workflow data
+#
+# Available in ctx:
+#   ctx.step_name       - Unique step identifier
+#   ctx.step_label      - Human-readable label
+#   ctx.logger          - Logger instance (info, warning, error, debug)
+#   ctx.metadata        - Step metadata from workflow definition
+#   ctx.workflow_name   - Parent workflow name
+#   ctx.attempt         - Current retry attempt (1-based)
+#   ctx.max_retries     - Max configured retries
+#   ctx.get_metadata(key, default)  - Get metadata value
+# =============================================================================
+
+{% for step in steps %}
+@registry.handler("{{ step.id }}", description="{{ step.label }}")
+{% if step.is_error_handler %}
+def {{ step.func_name }}(ctx: HandlerContext, data: dict) -> Result[dict]:
+    """{{ step.label }}
+
+    ERROR HANDLER: This step handles errors from upstream steps.
+    The 'data' dict will contain an 'error' key with error details.
+
+    Args:
+        ctx: Handler context with logging and metadata
+        data: Input data dictionary (includes 'error' key on error)
+
+    Returns:
+        Result containing output data or failure info
+    """
+    ctx.logger.info("Handling error in {{ step.label }}")
+
+    error_info = data.get("error", "Unknown error")
+    ctx.logger.error(f"Error details: {error_info}")
+
+    # TODO: Implement {{ step.func_name }} error handling logic
+    # Example: Log error, send notification, clean up resources
+
+    return Result.ok(data)
+
+{% else %}
+def {{ step.func_name }}(ctx: HandlerContext, data: dict) -> Result[dict]:
+    """{{ step.label }}
+{% if step.has_retry %}
+
+    NOTE: This step has retry configured ({{ step.retry_count }} attempts).
+    Access retry info via ctx.attempt and ctx.max_retries.
+{% endif %}
+
+    Args:
+        ctx: Handler context with logging and metadata
+        data: Input data dictionary
+
+    Returns:
+        Result containing output data or failure info
+
+    Example patterns:
+        # Return-based success
+        return Result.ok({"processed": True, **data})
+
+        # Return-based failure
+        if not data.get("required_field"):
+            return Result.fail(ValueError("Missing required_field"))
+
+        # Exception-based (auto-converted to Failure)
+        raise RuntimeError("Something went wrong")
+
+        # Plain dict (auto-wrapped in Result.ok)
+        return {"status": "complete", **data}
+    """
+    ctx.logger.info("Executing {{ step.label }}")
+
+    # TODO: Implement {{ step.func_name }} logic
+    #
+    # Access input data:
+    #   order_id = data.get("order_id")
+    #
+    # Access step metadata:
+    #   retry_count = ctx.get_metadata("retry", 0)
+    #
+    # Log messages:
+    #   ctx.logger.info("Processing...")
+    #   ctx.logger.warning("Something unexpected")
+    #   ctx.logger.error("Failed to process")
+{% if step.has_retry %}
+    #
+    # Check retry status:
+    #   if ctx.attempt > 1:
+    #       ctx.logger.info(f"Retry attempt {ctx.attempt}/{ctx.max_retries}")
+{% endif %}
+
+    return Result.ok(data)
+
+{% endif %}
+{% endfor %}
+
+# =============================================================================
+# Async Handler Example
+# =============================================================================
+# Uncomment and modify as needed. Async handlers are useful for:
+# - HTTP API calls (using aiohttp, httpx)
+# - Database queries (using asyncpg, aiomysql)
+# - File I/O (using aiofiles)
+# - Any I/O-bound operations
+
+# @registry.handler("async_example")
+# async def async_example_handler(ctx: HandlerContext, data: dict) -> Result[dict]:
+#     """Example async handler for HTTP requests."""
+#     import aiohttp
+#
+#     url = data.get("api_url", "https://api.example.com/data")
+#
+#     try:
+#         async with aiohttp.ClientSession() as session:
+#             async with session.get(url) as response:
+#                 if response.status != 200:
+#                     return Result.fail(
+#                         RuntimeError(f"API returned {response.status}")
+#                     )
+#                 result = await response.json()
+#
+#         return Result.ok({"api_response": result, **data})
+#
+#     except aiohttp.ClientError as e:
+#         ctx.logger.error(f"HTTP request failed: {e}")
+#         return Result.fail(e)
+
+
+# =============================================================================
+# Fallback Handler (optional)
+# =============================================================================
+# Uncomment to handle steps that don't have registered handlers.
+# Useful for development/debugging or gradual implementation.
+
+# @registry.fallback
+# def fallback_handler(ctx: HandlerContext, data: dict) -> Result[dict]:
+#     """Fallback handler for unregistered steps.
+#
+#     Called when a step doesn't have a registered handler.
+#     """
+#     ctx.logger.warning(
+#         f"No handler registered for step: {ctx.step_name} ({ctx.step_label}). "
+#         f"Passing data through unchanged."
+#     )
+#     return Result.ok(data)
